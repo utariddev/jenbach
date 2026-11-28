@@ -80,12 +80,15 @@ All commands work both **inside `agy`** (`!jenbach ...`) and **directly in your 
 | `!jenbach set subagent-mode [split\|combined]` | Show subagents as tree rows (`split`) or merged into parent (`combined`) |
 | `!jenbach set status-sub [on\|off]` | Show or hide `(Sub: $...)` detail in the statusline |
 | `!jenbach set auto-fit [on\|off]` | Auto-fit recent sessions table to terminal height |
+| `!jenbach set cost [on\|off]` | Show or hide USD cost / estimated cost figures (costs continue recording in the background) |
 | `!jenbach info` | Show version, GitHub URL, paths, pricing status, and environment |
 | `!jenbach --version` | Print installed Jenbach version |
 | `!jenbach prices` | View current model pricing per 1M tokens |
 | `!jenbach update [--force]` | Update Jenbach to the latest GitHub release |
 | `!jenbach update-prices [url]` | Refresh model prices immediately (optionally from a custom URL) |
 | `!jenbach reset` | Delete all recorded session logs |
+
+> **Note on Costs & Subscription Plans:** On subscription plans (such as Google AI Pro or Ultra), `~$` in the statusline and `Est. Cost: ~$...` in reports show estimated pay-as-you-go API-equivalent values based on `prices.json`—not extra billing beyond your plan. To hide USD figures from the UI while still logging usage and costs, run `!jenbach set cost off`.
 
 ### Environment Variables
 

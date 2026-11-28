@@ -60,7 +60,8 @@ if [ ! -f "$CFG_FILE" ] || ! jq -e 'type == "object"' "$CFG_FILE" >/dev/null 2>&
   "app_repo_url": "https://github.com/utariddev/jenbach",
   "default_view": "week",
   "subagent_cost_mode": "split",
-  "statusline_subagent_detail": true
+  "statusline_subagent_detail": true,
+  "show_cost": true
 }
 JSON
 fi
@@ -180,6 +181,7 @@ Commands:
   set subagent-mode [split|combined]  Set subagent report display mode
   set status-sub [on|off]        Toggle subagent detail in statusline
   set auto-fit [on|off]          Toggle terminal height auto-fit for session history
+  set cost [on|off]              Show or hide cost / API value figures
   prices                         Show model pricing table
   update [--force]               Update Jenbach to latest GitHub release
   update-prices [url]            Fetch latest prices.json
@@ -218,7 +220,8 @@ show_current_settings() {
     "[12] Statusline Subagent Detail       : " + badge(.statusline_subagent_detail != false),
     "[13] Auto-Fit Terminal Height         : " + badge(.auto_fit_height != false),
     "[14] Check App Updates                : " + badge(.check_app_updates != false),
-    "[15] Reset / Clear All Session Logs",
+    "[15] Show Cost / Est. Cost            : " + badge(.show_cost != false),
+    "[16] Reset / Clear All Session Logs",
     (if $plain then "======================================================" else paint("──────────────────────────────────────────────────────"; "dim"; $use_color) end)
   ' "$CFG_FILE"
 }
@@ -303,7 +306,7 @@ case "${1:-}" in
     VER=$(read_version)
     APP_UPDATE_VER=$(get_app_update_ver "$VER")
     CFG_JSON=$(jq -c '.' "$CFG_FILE" 2>/dev/null)
-    [ -z "$CFG_JSON" ] && CFG_JSON='{"theme":"modern","color":"auto","default_view":"week"}'
+    [ -z "$CFG_JSON" ] && CFG_JSON='{"theme":"modern","color":"auto","default_view":"week","show_cost":true}'
     PRICES_UPD="missing"
     if [ -f "$PRICES_FILE" ]; then
       PRICES_UPD=$(jq -r '.updated_at // "N/A"' "$PRICES_FILE" 2>/dev/null || echo "invalid")
@@ -346,6 +349,7 @@ case "${1:-}" in
       normalize_default_view($cfg.default_view) as $def_view |
       ($cfg.subagent_cost_mode // "split") as $sub_mode |
       (if ($cfg.statusline_subagent_detail == false) then "off" else "on" end) as $status_sub |
+      (if ($cfg.show_cost == false) then "off" else "on" end) as $cost_disp |
       (if ($plain or $color_mode == "off" or $no_color != "") then false elif $color_mode == "on" then true else ($is_tty == "true") end) as $use_color |
       [
         [{t: "Version    : ", c: "bold"}, {t: $ver, c: "bold_cyan"}],
@@ -357,7 +361,8 @@ case "${1:-}" in
         [{t: "Config     : ", c: "bold"}, {t: $cfg_file, c: ""}],
         [{t: "Prices     : ", c: "bold"}, {t: "updated \($prices_upd)", c: (if $prices_upd == "missing" or $prices_upd == "invalid" then "red" else "green" end)}],
         [{t: "Sessions   : ", c: "bold"}, {t: "\($sess_count) recorded", c: "bold_white"}],
-        [{t: "Settings   : ", c: "bold"}, {t: "theme=\($theme), color=\($color_mode), default_view=\($def_view), subagent_mode=\($sub_mode), status_sub=\($status_sub)", c: ""}],
+        [{t: "Settings   : ", c: "bold"}, {t: "theme=\($theme), color=\($color_mode), default_view=\($def_view)", c: ""}],
+        [{t: "Display    : ", c: "bold"}, {t: "subagent_mode=\($sub_mode), status_sub=\($status_sub), cost=\($cost_disp)", c: ""}],
         [{t: "Environment: ", c: "bold"}, {t: "jq=\($jq_ver), python3=\($py_ver), curl=\($curl_ver)", c: "dim"}]
       ] as $info_lines |
       (if $theme == "compact" then
@@ -484,8 +489,9 @@ case "${1:-}" in
         ;;
       status-sub) set_bool "statusline_subagent_detail" "${3:-}" ;;
       auto-fit)   set_bool "auto_fit_height" "${3:-}" ;;
+      cost)       set_bool "show_cost" "${3:-}" ;;
       *)
-        echo "Usage: jenbach set [short|status-short|history|limit|chain|theme|color|auto-update|check-interval|check-updates|default-view|subagent-mode|status-sub|auto-fit] [value]" >&2
+        echo "Usage: jenbach set [short|status-short|history|limit|chain|theme|color|auto-update|check-interval|check-updates|default-view|subagent-mode|status-sub|auto-fit|cost] [value]" >&2
         exit 1
         ;;
     esac
@@ -583,7 +589,7 @@ case "${1:-}" in
         show_current_settings
         echo "[q] Save & Exit"
         echo "------------------------------------------------------"
-        read -r -p "Select option [1-15, q]: " choice
+        read -r -p "Select option [1-16, q]: " choice
         case "$choice" in
           1) toggle_bool "short_tokens" ;;
           2) toggle_bool "statusline_short_tokens" ;;
@@ -626,7 +632,8 @@ case "${1:-}" in
               rm -f "$JB_DIR/.app_update_next_check"
             fi
             ;;
-          15)
+          15) toggle_bool "show_cost" ;;
+          16)
             read -r -p "Are you sure you want to delete all logs? (y/N): " confirm
             if [[ "$confirm" =~ ^[Yy]$ ]]; then
               rm -f "$LOG_DIR"/*.json "$LOG_DIR"/.*.tmp.* "$LOG_DIR"/.sub_*.json "$LOG_DIR"/.sub_*.ttl 2>/dev/null
@@ -656,6 +663,7 @@ case "${1:-}" in
       echo "  !jenbach set subagent-mode [split|combined]"
       echo "  !jenbach set status-sub [on|off]"
       echo "  !jenbach set auto-fit [on|off]"
+      echo "  !jenbach set cost [on|off]"
       echo "  !jenbach update [--force]"
       echo "  !jenbach reset"
     fi
@@ -840,7 +848,7 @@ if [ ${#LOG_FILES[@]} -eq 0 ]; then
 fi
 
 CFG_JSON=$(jq -c '.' "$CFG_FILE" 2>/dev/null)
-[ -z "$CFG_JSON" ] && CFG_JSON='{"short_tokens":true,"show_history":true,"history_limit":20,"auto_fit_height":true,"theme":"modern","color":"auto","check_app_updates":true,"app_repo_url":"https://github.com/utariddev/jenbach","default_view":"week","subagent_cost_mode":"split","statusline_subagent_detail":true}'
+[ -z "$CFG_JSON" ] && CFG_JSON='{"short_tokens":true,"show_history":true,"history_limit":20,"auto_fit_height":true,"theme":"modern","color":"auto","check_app_updates":true,"app_repo_url":"https://github.com/utariddev/jenbach","default_view":"week","subagent_cost_mode":"split","statusline_subagent_detail":true,"show_cost":true}'
 LOCAL_VER=$(read_version)
 APP_UPDATE_VER=$(get_app_update_ver "$LOCAL_VER")
 
@@ -999,6 +1007,7 @@ jq -L "$LIB_DIR" -r -s \
   ($cfg.short_tokens != false) as $short |
   ($cfg.subagent_cost_mode // "split") as $sub_mode |
   ($cfg.check_app_updates != false and $app_update_ver != "") as $has_app_update |
+  ($cfg.show_cost != false) as $show_cost |
 
   def norm_model(m):
     (m // "Unknown" | tostring | if . == "" then "Unknown" else . end);
@@ -1038,7 +1047,7 @@ jq -L "$LIB_DIR" -r -s \
     (.subagent_records // [] | if type == "array" then . else [] end) as $raw_recs |
     ($raw_recs | map(.cost_usd // 0) | add // 0) as $sub_records_sum |
     ((.subagent_cost_usd // 0) - $sub_records_sum) as $residual |
-    (if ($residual > 0.0005) or ($sub_records_sum == 0 and (.subagent_cost_usd // 0) > 0) then
+    (if $show_cost and (($residual > 0.0005) or ($sub_records_sum == 0 and (.subagent_cost_usd // 0) > 0)) then
        $raw_recs + [{
          session_id: "api",
          timestamp: (.timestamp // "N/A"),
@@ -1064,6 +1073,7 @@ jq -L "$LIB_DIR" -r -s \
       (if $explicit_limit > 0 then $explicit_limit else 20 end) as $max_weeks |
       ($all_weeks[0:$max_weeks]) as $shown_weeks |
       ($shown_weeks | length) as $shown_count |
+      ([$shown_weeks[][] | ((.cost_source // "est") == "api")] | all) as $weeks_all_api |
       [ $shown_weeks[] |
         . as $grp |
         ($grp[0].mon_ep) as $mon_ep |
@@ -1081,16 +1091,17 @@ jq -L "$LIB_DIR" -r -s \
           row: {
             sep_before: false,
             bold_row: false,
-            cells: [
-              {t: $off_str, c: "dim"},
-              {t: $range, c: "bold_white"},
-              {t: ($sess | tostring), c: ""},
-              {t: fmt_tok($u_in; $short), c: ""},
-              {t: fmt_tok($c_in; $short), c: ""},
-              {t: "\($hit)%", c: hit_color($hit)},
-              {t: fmt_tok($o_tok; $short), c: ""},
-              {t: fmt_usd3($cost), c: "bold_yellow"}
-            ]
+            cells: (
+              [
+                {t: $off_str, c: "dim"},
+                {t: $range, c: "bold_white"},
+                {t: ($sess | tostring), c: ""},
+                {t: fmt_tok($u_in; $short), c: ""},
+                {t: fmt_tok($c_in; $short), c: ""},
+                {t: "\($hit)%", c: hit_color($hit)},
+                {t: fmt_tok($o_tok; $short), c: ""}
+              ] + (if $show_cost then [{t: fmt_usd3($cost), c: "bold_yellow"}] else [] end)
+            )
           }
         }
       ] as $wk_items |
@@ -1104,20 +1115,21 @@ jq -L "$LIB_DIR" -r -s \
         ($wk_items | map(.row)) + [{
           sep_before: true,
           bold_row: false,
-          cells: [
-            {t: "", c: ""},
-            {t: "GRAND TOTAL", c: "bold_white"},
-            {t: ($tot_sess | tostring), c: ""},
-            {t: fmt_tok($tot_u; $short), c: ""},
-            {t: fmt_tok($tot_c; $short), c: ""},
-            {t: "\($tot_hit)%", c: hit_color($tot_hit)},
-            {t: fmt_tok($tot_o; $short), c: ""},
-            {t: fmt_usd3($tot_cost), c: "bold_yellow"}
-          ]
+          cells: (
+            [
+              {t: "", c: ""},
+              {t: "GRAND TOTAL", c: "bold_white"},
+              {t: ($tot_sess | tostring), c: ""},
+              {t: fmt_tok($tot_u; $short), c: ""},
+              {t: fmt_tok($tot_c; $short), c: ""},
+              {t: "\($tot_hit)%", c: hit_color($tot_hit)},
+              {t: fmt_tok($tot_o; $short), c: ""}
+            ] + (if $show_cost then [{t: fmt_usd3($tot_cost), c: "bold_yellow"}] else [] end)
+          )
         }]
       ) as $w_rows |
-      ["#", "Week (Mon - Sun)", "Sess", "Uncached", "Cached", "Hit%", "Output", "Total"] as $w_headers |
-      ["r", "l", "r", "r", "r", "r", "r", "r"] as $w_aligns |
+      (if $show_cost then ["#", "Week (Mon - Sun)", "Sess", "Uncached", "Cached", "Hit%", "Output", (if $weeks_all_api then "Total" else "Est. Cost" end)] else ["#", "Week (Mon - Sun)", "Sess", "Uncached", "Cached", "Hit%", "Output"] end) as $w_headers |
+      (if $show_cost then ["r", "l", "r", "r", "r", "r", "r", "r"] else ["r", "l", "r", "r", "r", "r", "r"] end) as $w_aligns |
       table_min_w($w_headers; $w_rows) as $w_min |
       (if $term_cols >= 85 then ([$w_min, ([($term_cols - 12), 104] | min)] | max) else 0 end) as $target_w |
       paint((if $shown_count < $total_weeks then "WEEKLY USAGE (SHOWING \($shown_count) OF \($total_weeks))" else "WEEKLY USAGE" end); "bold_cyan"; $use_color),
@@ -1206,18 +1218,24 @@ jq -L "$LIB_DIR" -r -s \
       (if $g_sub > 0 then (if (($g_sub * 1000) | round) == 0 then "<$0.001" else fmt_usd3($g_sub) end) else "" end) as $g_sub_str |
       (if $plain then " | " else "  │  " end) as $ksep |
       (if $plain then " | " else " · " end) as $kdot |
+      ([$sessions[] | ((.cost_source // "est") == "api")] | all) as $all_api |
       ("Jenbach Usage" + (if $plain then " (\($filter_label))" else " · \($filter_label)" end)) as $box_title |
+      (if $all_api then "Total Spend: " else "Est. Cost: " end) as $spend_label |
+      (if $all_api then "" else "~" end) as $est_pfx |
 
       [
-        [
-          {t: "Total Spend: ", c: ""},
-          {t: fmt_usd3($g_cost), c: "bold_yellow"},
-          (if ($sub_mode == "split" and $g_sub > 0) then
-             {t: " (Main: \($g_main_str)\(if $plain then " | " else " · " end)", c: ""},
-             {t: "Sub: \($g_sub_str)", c: "magenta"},
-             {t: ")", c: ""}
-           else empty end),
-          {t: $ksep, c: ""},
+        (if $show_cost then
+           [
+             {t: $spend_label, c: ""},
+             {t: "\($est_pfx)\(fmt_usd3($g_cost))", c: "bold_yellow"},
+             (if ($sub_mode == "split" and $g_sub > 0) then
+                {t: " (Main: \($g_main_str)\(if $plain then " | " else " · " end)", c: ""},
+                {t: "Sub: \($g_sub_str)", c: "magenta"},
+                {t: ")", c: ""}
+              else empty end),
+             {t: $ksep, c: ""}
+           ]
+         else [] end) + [
           {t: "Sessions: \($n_sess)", c: ""},
           {t: $ksep, c: ""},
           {t: "Cache: ", c: ""},
@@ -1233,6 +1251,8 @@ jq -L "$LIB_DIR" -r -s \
         ]
       ] as $kpi_lines |
 
+      (if $show_cost then ["Model", "Think", "Sess", "Uncached", "Cached", "Hit%", "Output", "Total"] else ["Model", "Think", "Sess", "Uncached", "Cached", "Hit%", "Output"] end) as $t1_headers |
+      (if $show_cost then ["l", "l", "r", "r", "r", "r", "r", "r"] else ["l", "l", "r", "r", "r", "r", "r"] end) as $t1_aligns |
       [
         ($expanded_entries | group_by(.model)[] |
           split_model_think(.[0].model) as $mt |
@@ -1246,56 +1266,72 @@ jq -L "$LIB_DIR" -r -s \
           {
             sep_before: false,
             bold_row: false,
-            cells: [
-              {t: $mt.base, c: "bold_white"},
-              {t: $mt.think, c: think_color($mt.think)},
-              {t: ($u_sess | tostring), c: ""},
-              {t: fmt_tok($u_in; $short), c: ""},
-              {t: fmt_tok($c_in; $short), c: ""},
-              {t: "\($hit)%", c: hit_color($hit)},
-              {t: fmt_tok($o_tok; $short), c: ""},
-              {t: fmt_usd3($cost), c: "bold_yellow"}
-            ]
+            cells: (
+              [
+                {t: $mt.base, c: "bold_white"},
+                {t: $mt.think, c: think_color($mt.think)},
+                {t: ($u_sess | tostring), c: ""},
+                {t: fmt_tok($u_in; $short), c: ""},
+                {t: fmt_tok($c_in; $short), c: ""},
+                {t: "\($hit)%", c: hit_color($hit)},
+                {t: fmt_tok($o_tok; $short), c: ""}
+              ] + (if $show_cost then [{t: fmt_usd3($cost), c: "bold_yellow"}] else [] end)
+            )
           }
         ),
         {
           sep_before: true,
           bold_row: false,
-          cells: [
-            {t: "GRAND TOTAL", c: "bold_white"},
-            {t: "-", c: "dim"},
-            {t: ($n_sess | tostring), c: ""},
-            {t: fmt_tok($gu_in; $short), c: ""},
-            {t: fmt_tok($gc_in; $short), c: ""},
-            {t: "\($g_hit)%", c: hit_color($g_hit)},
-            {t: fmt_tok($go_tok; $short), c: ""},
-            {t: fmt_usd3($g_cost), c: "bold_yellow"}
-          ]
+          cells: (
+            [
+              {t: "GRAND TOTAL", c: "bold_white"},
+              {t: "-", c: "dim"},
+              {t: ($n_sess | tostring), c: ""},
+              {t: fmt_tok($gu_in; $short), c: ""},
+              {t: fmt_tok($gc_in; $short), c: ""},
+              {t: "\($g_hit)%", c: hit_color($g_hit)},
+              {t: fmt_tok($go_tok; $short), c: ""}
+            ] + (if $show_cost then [{t: fmt_usd3($g_cost), c: "bold_yellow"}] else [] end)
+          )
         }
       ] as $model_rows |
 
-      (if $sub_mode == "split" then
-        ["Date", "Model", "Think", "Msgs", "Uncached", "Cached", "Hit%", "Out", "Cost", "ID"]
+      (if $show_cost then
+         (if $sub_mode == "split" then
+           ["Date", "Model", "Think", "Msgs", "Uncached", "Cached", "Hit%", "Out", "Cost", "ID"]
+          else
+           ["Date", "Model", "Think", "Msgs", "Uncached", "Cached", "Hit%", "Out", "Total", "ID"]
+          end)
        else
-        ["Date", "Model", "Think", "Msgs", "Uncached", "Cached", "Hit%", "Out", "Total", "ID"]
+         ["Date", "Model", "Think", "Msgs", "Uncached", "Cached", "Hit%", "Out", "ID"]
        end) as $t2_headers |
+      (if $show_cost then
+         ["l", "l", "l", "r", "r", "r", "r", "r", "r", "l"]
+       else
+         ["l", "l", "l", "r", "r", "r", "r", "r", "l"]
+       end) as $t2_aligns |
       ($sessions | sort_by(.timestamp // "") | reverse) as $sorted_sessions |
       (if $explicit_limit > 0 then $explicit_limit else ($cfg.history_limit // 20) end) as $max_parents |
       ($sorted_sessions[0:$max_parents]) as $cand_parents |
       ($cfg.auto_fit_height != false and $explicit_limit == 0 and $term_rows > 0) as $do_fit |
       (if $do_fit then
          (8 + (if $theme == "compact" then 4 else 5 end) + (($model_rows | length) + 5) + 4 + (if $has_app_update then 1 else 0 end)) as $fixed_lines |
-         ([ ($term_rows - $fixed_lines), 3 ] | max) as $row_budget |
-         (reduce $cand_parents[] as $s (
-            {items: [], used: 0, stopped: false};
-            (if $sub_mode == "split" then (1 + (($s.display_children // []) | length)) else 1 end) as $need |
-            if .stopped then .
-            elif (.items | length) == 0 or ((.used + $need) <= $row_budget) then
-              .items += [$s] | .used += $need
-            else
-              .stopped = true
-            end
-          ) | .items)
+         ($cand_parents | map(if $sub_mode == "split" then (1 + ((.display_children // []) | length)) else 1 end) | add // 0) as $cand_rows |
+         if ($show_cost | not) and (($cand_parents | length) == $n_sess) and ($cand_rows <= ([($term_rows - ($fixed_lines - 1)), 3] | max)) then
+           $cand_parents
+         else
+           ([ ($term_rows - $fixed_lines), 3 ] | max) as $row_budget |
+           (reduce $cand_parents[] as $s (
+              {items: [], used: 0, stopped: false};
+              (if $sub_mode == "split" then (1 + (($s.display_children // []) | length)) else 1 end) as $need |
+              if .stopped then .
+              elif (.items | length) == 0 or ((.used + $need) <= $row_budget) then
+                .items += [$s] | .used += $need
+              else
+                .stopped = true
+              end
+            ) | .items)
+         end
        else
          $cand_parents
        end) as $shown_sessions |
@@ -1323,18 +1359,20 @@ jq -L "$LIB_DIR" -r -s \
             {
               sep_before: false,
               bold_row: false,
-              cells: [
-                {t: $dt, c: "dim"},
-                {t: (if $term_cols >= 85 then $mt.base else short_model($mt.base; $plain) end), c: ""},
-                {t: $mt.think, c: think_color($mt.think)},
-                {t: (if $u_prompts > 0 then ($u_prompts | tostring) else "-" end), c: ""},
-                {t: fmt_tok($u_in; $short), c: ""},
-                {t: fmt_tok($c_in; $short), c: ""},
-                {t: "\($hit)%", c: hit_color($hit)},
-                {t: fmt_tok((.output_tokens // 0); $short), c: ""},
-                {t: $parent_cost_str, c: "bold_yellow"},
-                {t: ((.session_id // "none" | tostring | if . == "" then "none" else . end)[0:8]), c: "dim"}
-              ]
+              cells: (
+                [
+                  {t: $dt, c: "dim"},
+                  {t: (if $term_cols >= 85 then $mt.base else short_model($mt.base; $plain) end), c: ""},
+                  {t: $mt.think, c: think_color($mt.think)},
+                  {t: (if $u_prompts > 0 then ($u_prompts | tostring) else "-" end), c: ""},
+                  {t: fmt_tok($u_in; $short), c: ""},
+                  {t: fmt_tok($c_in; $short), c: ""},
+                  {t: "\($hit)%", c: hit_color($hit)},
+                  {t: fmt_tok((.output_tokens // 0); $short), c: ""}
+                ]
+                + (if $show_cost then [{t: $parent_cost_str, c: "bold_yellow"}] else [] end)
+                + [{t: ((.session_id // "none" | tostring | if . == "" then "none" else . end)[0:8]), c: "dim"}]
+              )
             },
             (range(0; $n_sub) as $idx |
               $children[$idx] as $ch |
@@ -1348,18 +1386,20 @@ jq -L "$LIB_DIR" -r -s \
               {
                 sep_before: false,
                 bold_row: false,
-                cells: [
-                  {t: ($prefix + $child_dt), c: "dim"},
-                  {t: (if $term_cols >= 85 then $cmt.base else short_model($cmt.base; $plain) end), c: ""},
-                  {t: $cmt.think, c: think_color($cmt.think)},
-                  {t: "-", c: ""},
-                  {t: fmt_tok($cu_in; $short), c: ""},
-                  {t: fmt_tok($cc_in; $short), c: ""},
-                  {t: "\($chit)%", c: hit_color($chit)},
-                  {t: fmt_tok(($ch.output_tokens // 0); $short), c: ""},
-                  {t: fmt_sub_cell($ch.cost_usd // 0), c: "magenta"},
-                  {t: ((($ch.session_id // "none" | tostring | if . == "" then "none" else . end))[0:8]), c: "dim"}
-                ]
+                cells: (
+                  [
+                    {t: ($prefix + $child_dt), c: "dim"},
+                    {t: (if $term_cols >= 85 then $cmt.base else short_model($cmt.base; $plain) end), c: ""},
+                    {t: $cmt.think, c: think_color($cmt.think)},
+                    {t: "-", c: ""},
+                    {t: fmt_tok($cu_in; $short), c: ""},
+                    {t: fmt_tok($cc_in; $short), c: ""},
+                    {t: "\($chit)%", c: hit_color($chit)},
+                    {t: fmt_tok(($ch.output_tokens // 0); $short), c: ""}
+                  ]
+                  + (if $show_cost then [{t: fmt_sub_cell($ch.cost_usd // 0), c: "magenta"}] else [] end)
+                  + [{t: ((($ch.session_id // "none" | tostring | if . == "" then "none" else . end))[0:8]), c: "dim"}]
+                )
               }
             )
           else
@@ -1372,18 +1412,20 @@ jq -L "$LIB_DIR" -r -s \
             {
               sep_before: false,
               bold_row: false,
-              cells: [
-                {t: $dt, c: "dim"},
-                {t: (if $term_cols >= 85 then $mt.base else short_model($mt.base; $plain) end), c: ""},
-                {t: $mt.think, c: think_color($mt.think)},
-                {t: (if $u_prompts > 0 then ($u_prompts | tostring) else "-" end), c: ""},
-                {t: fmt_tok($u_in; $short), c: ""},
-                {t: fmt_tok($c_in; $short), c: ""},
-                {t: "\($hit)%", c: hit_color($hit)},
-                {t: fmt_tok($o_tok; $short), c: ""},
-                {t: fmt_usd3($cost), c: "bold_yellow"},
-                {t: ((.session_id // "none" | tostring | if . == "" then "none" else . end)[0:8]), c: "dim"}
-              ]
+              cells: (
+                [
+                  {t: $dt, c: "dim"},
+                  {t: (if $term_cols >= 85 then $mt.base else short_model($mt.base; $plain) end), c: ""},
+                  {t: $mt.think, c: think_color($mt.think)},
+                  {t: (if $u_prompts > 0 then ($u_prompts | tostring) else "-" end), c: ""},
+                  {t: fmt_tok($u_in; $short), c: ""},
+                  {t: fmt_tok($c_in; $short), c: ""},
+                  {t: "\($hit)%", c: hit_color($hit)},
+                  {t: fmt_tok($o_tok; $short), c: ""}
+                ]
+                + (if $show_cost then [{t: fmt_usd3($cost), c: "bold_yellow"}] else [] end)
+                + [{t: ((.session_id // "none" | tostring | if . == "" then "none" else . end)[0:8]), c: "dim"}]
+              )
             }
           end
         ]
@@ -1391,7 +1433,7 @@ jq -L "$LIB_DIR" -r -s \
 
       (([$kpi_lines[] | (map(.t | length) | add // 0)] | max // 0) + 6) as $kpi_content_w |
       ([76, $kpi_content_w, (($box_title | length) + 8)] | max) as $kpi_min |
-      table_min_w(["Model", "Think", "Sess", "Uncached", "Cached", "Hit%", "Output", "Total"]; $model_rows) as $t1_min |
+      table_min_w($t1_headers; $model_rows) as $t1_min |
       (if ($cfg.show_history != false) then
          table_min_w($t2_headers; $hist_rows)
        else 0 end) as $t2_min |
@@ -1412,7 +1454,8 @@ jq -L "$LIB_DIR" -r -s \
        end),
       "",
       paint("USAGE BY MODEL"; "bold_cyan"; $use_color),
-      render_table(["Model", "Think", "Sess", "Uncached", "Cached", "Hit%", "Output", "Total"]; ["l", "l", "r", "r", "r", "r", "r", "r"]; $model_rows; $plain; $use_color; $target_w),
+      render_table($t1_headers; $t1_aligns; $model_rows; $plain; $use_color; $target_w),
+      (if ($all_api | not) then "\(if $plain then " | " else " · " end)~ Estimated from token prices" else "" end) as $est_note |
       (if ($cfg.show_history != false) then
         "",
         paint(
@@ -1423,19 +1466,19 @@ jq -L "$LIB_DIR" -r -s \
            end);
           "bold_cyan"; $use_color
         ),
-        render_table($t2_headers; ["l", "l", "l", "r", "r", "r", "r", "r", "r", "l"]; $hist_rows; $plain; $use_color; $target_w),
+        render_table($t2_headers; $t2_aligns; $hist_rows; $plain; $use_color; $target_w),
         (if ($shown_sessions | length) < $n_sess then
-           (if $term_cols >= 100 then "\(if $plain then " | " else " · " end)Prices: \($prices_upd)" else "" end) as $p_sfx |
+           (if $show_cost and $term_cols >= 100 then "\(if $plain then " | " else " · " end)Prices: \($prices_upd)" else "" end) as $p_sfx |
            (if $do_fit and (($shown_sessions | length) < ($cand_parents | length)) then
               paint("Showing \($shown_sessions | length) of \($n_sess) sessions (fit to terminal). Run \u0027jenbach -n \($n_sess)\u0027 to view all.\($p_sfx)"; "dim"; $use_color)
             else
               paint("Showing \($shown_sessions | length) of \($n_sess) sessions. Run \u0027jenbach -n \($n_sess)\u0027 to view all.\($p_sfx)"; "dim"; $use_color)
             end)
          else
-           paint("Prices updated: \($prices_upd)"; "dim"; $use_color)
+           (if $show_cost then paint("Prices updated: \($prices_upd)\($est_note)"; "dim"; $use_color) else empty end)
          end)
       else
-        paint("Prices updated: \($prices_upd)"; "dim"; $use_color)
+        (if $show_cost then paint("Prices updated: \($prices_upd)\($est_note)"; "dim"; $use_color) else empty end)
       end),
       (if $has_app_update then
          paint("Update available: v\($local_ver) \(if $plain then "->" else "→" end) v\($app_update_ver) \(if $plain then "-" else "—" end) run \u0027jenbach update\u0027"; "bold_cyan"; $use_color)

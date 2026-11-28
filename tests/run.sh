@@ -203,6 +203,7 @@ assert_eq "config check_app_updates migrated" "true" "$(jq -r '.check_app_update
 assert_eq "config default_view migrated" "week" "$(jq -r '.default_view' "$JB_DIR/report_config.json")"
 assert_eq "config subagent_cost_mode migrated" "split" "$(jq -r '.subagent_cost_mode' "$JB_DIR/report_config.json")"
 assert_eq "config statusline_subagent_detail migrated" "true" "$(jq -r '.statusline_subagent_detail' "$JB_DIR/report_config.json")"
+assert_eq "config show_cost migrated" "true" "$(jq -r '.show_cost' "$JB_DIR/report_config.json")"
 
 # Pre-seed .prices_next_check and .app_update_next_check so baseline tests stay offline before dedicated auto-update suites
 printf '%s\n' "$(( $(date +%s) + 3600 ))" > "$JB_DIR/.prices_next_check"
@@ -1218,7 +1219,7 @@ assert_eq "REP_COLORS width 115 unified visible width" "1" "$(printf '%s\n' "$RE
 assert_not_contains "think_color Medium is not cyan (36m)" $'\x1b[36mMedium' "$REP_COLORS"
 assert_not_contains "think_color Medium is not magenta (35m)" $'\x1b[35mMedium' "$REP_COLORS"
 assert_contains "think_color Low emits dim (90m)" $'\x1b[90mLow   \x1b[0m' "$REP_COLORS"
-KPI_L1_LINE=$(printf '%s\n' "$REP_COLORS" | grep 'Total Spend:')
+KPI_L1_LINE=$(printf '%s\n' "$REP_COLORS" | grep 'Est. Cost:')
 assert_not_contains "KPI Main: is not painted magenta (35m)" $'\x1b[35m (Main:' "$KPI_L1_LINE"
 assert_contains "KPI Sub: is painted magenta (35m)" $'\x1b[35mSub:' "$KPI_L1_LINE"
 assert_not_contains "KPI cached tokens not painted cyan (36m)" $'\x1b[36m' "$(printf '%s\n' "$REP_COLORS" | grep 'Tokens:')"
@@ -1484,10 +1485,10 @@ assert_eq "split width 115 unified visible width 103" "103" "$(printf '%s\n' "$R
 ARGON_SESS=$(printf '%s\n' "$REP_SPLIT" | sed $'s/\x1b\\[[0-9;]*m//g' | awk '/^USAGE BY MODEL/,/^RECENT SESSIONS/' | grep 'Gemini 4 Argon' | awk '{print $5}')
 assert_eq "USAGE BY MODEL counts unique root_sid Sess (2)" "2" "$ARGON_SESS"
 
-# Verify KPI Total Spend == GRAND TOTAL
-KPI_SPEND=$(printf '%s\n' "$REP_SPLIT" | sed $'s/\x1b\\[[0-9;]*m//g' | grep 'Total Spend:' | sed -n 's/.*Total Spend: \([^ ]*\).*/\1/p')
+# Verify KPI Est. Cost == GRAND TOTAL
+KPI_SPEND=$(printf '%s\n' "$REP_SPLIT" | sed $'s/\x1b\\[[0-9;]*m//g' | grep 'Est. Cost:' | sed -n 's/.*Est\. Cost: ~\?\([^ ]*\).*/\1/p')
 GRAND_SPEND=$(printf '%s\n' "$REP_SPLIT" | sed $'s/\x1b\\[[0-9;]*m//g' | grep '^GRAND TOTAL' | awk '{print $NF}')
-assert_eq "KPI Total Spend == GRAND TOTAL" "$KPI_SPEND" "$GRAND_SPEND"
+assert_eq "KPI Est. Cost == GRAND TOTAL" "$KPI_SPEND" "$GRAND_SPEND"
 
 # Plain split mode uses |- prefix and | separator
 "$JB_DIR/report.sh" set theme plain >/dev/null
@@ -2186,7 +2187,8 @@ assert_contains "non-numeric JENBACH_HEIGHT/WIDTH does not crash" "RECENT SESSIO
 CFG_MENU_OUT=$("$F_JB/report.sh" set auto-fit off)
 assert_contains "set auto-fit off updates [13]" "[13] Auto-Fit Terminal Height" "$CFG_MENU_OUT"
 assert_contains "config menu shows [14] Check App Updates" "[14] Check App Updates" "$CFG_MENU_OUT"
-assert_contains "config menu shifts Reset to [15]" "[15] Reset / Clear All Session Logs" "$CFG_MENU_OUT"
+assert_contains "config menu shows [15] Show Cost / Est. Cost" "[15] Show Cost / Est. Cost" "$CFG_MENU_OUT"
+assert_contains "config menu shifts Reset to [16]" "[16] Reset / Clear All Session Logs" "$CFG_MENU_OUT"
 REP_NOFIT=$(JENBACH_WIDTH=115 JENBACH_HEIGHT=28 "$F_JB/report.sh" all)
 assert_contains "auto-fit off shows all 15 even at JENBACH_HEIGHT=28" "fit_15_c" "$REP_NOFIT"
 "$F_JB/report.sh" set auto-fit on >/dev/null
@@ -2714,6 +2716,316 @@ unset JENBACH_USR_LOCAL_BIN JENBACH_BREW_BIN JENBACH_APP_MOCK_STATE
 export HOME="$HOME_BAK"
 export PATH="$PATH_BAK"
 rm -rf "$APP_UPD_DIR"
+
+# 16. Cost-source labeling (~$, Est. Cost vs Total Spend) and show_cost toggle
+COST_DIR=$(mktemp -d)
+HOME_BAK2="$HOME"
+export HOME="$COST_DIR"
+bash "$REPO_DIR/install.sh" >/dev/null
+C_JB="$COST_DIR/.gemini/antigravity-cli/jenbach"
+C_LOGS="$C_JB/usage_logs"
+write_fixture_prices "$C_JB/prices.json"
+printf '%s\n' "$(( $(date +%s) + 3600 ))" > "$C_JB/.prices_next_check"
+printf '%s\n' "$(( $(date +%s) + 3600 ))" > "$C_JB/.app_update_next_check"
+assert_eq "install.sh initializes show_cost to true" "true" "$(jq -r '.show_cost' "$C_JB/report_config.json")"
+
+# 16a. statusline.sh cost_source tracking, ~$ prefix, sticky api, and subagent formatting
+SL_EST_ZERO=$(printf '%s' '{"session_id":"cs_zero","model":{"display_name":"Gemini 4 Hydrogen (Medium)"},"context_window":{"total_input_tokens":0,"total_output_tokens":0,"used_percentage":0},"cost":null,"terminal_width":120}' | NO_COLOR=1 "$C_JB/statusline.sh")
+assert_contains "zero-cost est statusline shows ~\$0.000" '~$0.000' "$SL_EST_ZERO"
+
+SL_EST_1=$(printf '%s' '{"session_id":"cs_est_1","model":{"display_name":"Gemini 4 Hydrogen (Medium)"},"context_window":{"total_input_tokens":20000,"total_output_tokens":2000,"used_percentage":10,"current_usage":{"input_tokens":10000,"cache_read_input_tokens":10000}},"cost":null,"terminal_width":120}' | NO_COLOR=1 "$C_JB/statusline.sh")
+assert_contains "est statusline prefixes ~\$" '~$0.034' "$SL_EST_1"
+assert_eq "est statusline persists cost_source=est" "est" "$(jq -r '.cost_source' "$C_LOGS/cs_est_1.json")"
+
+# est with subagent cost -> ~$... (Sub: $...) with no ~ inside parens
+cat << 'JSON' > "$C_LOGS/cs_est_sub.json"
+{"timestamp":"2026-11-28 12:00","session_id":"cs_est_sub","last_turn_sig":"1000_1000_0","last_tot_in":1000,"model":"Gemini 4 Hydrogen (Medium)","input_tokens":1000,"uncached_tokens":1000,"cache_tokens":0,"cache_pct":0,"output_tokens":100,"main_cost_usd":0.002,"subagent_cost_usd":0.050,"cost_usd":0.052,"cost_source":"est","has_subagents":true,"subagent_records":[],"user_prompts":1}
+JSON
+SL_EST_SUB=$(printf '%s' '{"session_id":"cs_est_sub","model":{"display_name":"Gemini 4 Hydrogen (Medium)"},"context_window":{"total_input_tokens":1000,"total_output_tokens":100,"used_percentage":5,"current_usage":{"input_tokens":1000,"cache_read_input_tokens":0}},"cost":null,"terminal_width":120}' | NO_COLOR=1 "$C_JB/statusline.sh")
+assert_contains "est with subagent prefixes leading ~\$ only" '~$0.052 (Sub: $0.050)' "$SL_EST_SUB"
+assert_not_contains "est with subagent omits ~ inside Sub parens" '(Sub: ~$' "$SL_EST_SUB"
+
+# api session -> $ without ~, sticky across subsequent tick omitting .cost
+SL_API_1=$(printf '%s' '{"session_id":"cs_api_1","model":{"display_name":"Gemini 4 Hydrogen (Medium)"},"context_window":{"total_input_tokens":1000,"total_output_tokens":100,"used_percentage":5,"current_usage":{"input_tokens":1000,"cache_read_input_tokens":0}},"cost":{"total_usd":1.50,"subagent_usd":0.25},"terminal_width":120}' | NO_COLOR=1 "$C_JB/statusline.sh")
+assert_contains "api statusline omits ~ prefix" '| $1.500 (Sub: $0.250) |' "$(printf '%s' "$SL_API_1" | tr '│' '|')"
+assert_not_contains "api statusline has no ~\$" '~$' "$SL_API_1"
+assert_eq "api statusline persists cost_source=api" "api" "$(jq -r '.cost_source' "$C_LOGS/cs_api_1.json")"
+
+SL_API_2=$(printf '%s' '{"session_id":"cs_api_1","model":{"display_name":"Gemini 4 Hydrogen (Medium)"},"context_window":{"total_input_tokens":2000,"total_output_tokens":200,"used_percentage":8,"current_usage":{"input_tokens":1000,"cache_read_input_tokens":0}},"terminal_width":120}' | NO_COLOR=1 "$C_JB/statusline.sh")
+assert_not_contains "sticky api statusline stays without ~\$ when .cost omitted" '~$' "$SL_API_2"
+assert_eq "sticky api keeps cost_source=api" "api" "$(jq -r '.cost_source' "$C_LOGS/cs_api_1.json")"
+
+# Syncing spinner when lock exists and .subagents is empty ($sub_total == 0)
+mkdir -p "$C_LOGS/.sub_cs_sync.lock"
+SL_SYNC_EMPTY=$(printf '%s' '{"session_id":"cs_sync","model":{"display_name":"Gemini 4 Hydrogen (Medium)"},"context_window":{"total_input_tokens":1000,"total_output_tokens":100,"used_percentage":5,"current_usage":{"input_tokens":1000,"cache_read_input_tokens":0}},"subagents":[],"terminal_width":120}' | NO_COLOR=1 "$C_JB/statusline.sh")
+assert_not_contains "sync lock with 0 subagents never prints 0 sub" "0 sub" "$SL_SYNC_EMPTY"
+assert_eq "sync lock with 0 subagents prints bare spinner" "true" "$(printf '%s' "$SL_SYNC_EMPTY" | grep -qE '│ ~\$0\.002 [⠋⠙⠹⠸⠼⠴⠦⠧] │' && echo true || echo false)"
+
+# 16b. statusline.sh with show_cost=false across widths (120/85/60) x themes (modern/compact/plain) + spinner + persistence
+"$C_JB/report.sh" set cost off >/dev/null
+rm -f "$C_LOGS/cs_off_persist.json"
+
+for th in modern compact plain; do
+  "$C_JB/report.sh" set theme "$th" >/dev/null
+  for tw in 120 85 60; do
+    SL_OFF_IDLE=$(printf '%s' "{\"session_id\":\"cs_off_persist\",\"model\":{\"display_name\":\"Gemini 4 Hydrogen (Medium)\"},\"context_window\":{\"total_input_tokens\":10000,\"total_output_tokens\":1000,\"used_percentage\":32,\"current_usage\":{\"input_tokens\":2000,\"cache_read_input_tokens\":8000}},\"quota\":{\"gemini-weekly\":{\"remaining_fraction\":0.81}},\"terminal_width\":$tw}" | "$C_JB/statusline.sh")
+    SL_OFF_STRIP=$(printf '%s' "$SL_OFF_IDLE" | sed $'s/\x1b\\[[0-9;]*m//g')
+    assert_not_contains "show_cost=false ($th w=$tw idle) has zero \$" '$' "$SL_OFF_STRIP"
+    assert_not_contains "show_cost=false ($th w=$tw idle) has no │ │" '│ │' "$SL_OFF_STRIP"
+    assert_not_contains "show_cost=false ($th w=$tw idle) has no | |" '| |' "$SL_OFF_STRIP"
+    assert_not_contains "show_cost=false ($th w=$tw idle) has no · ·" '· ·' "$SL_OFF_STRIP"
+    if [ "$th" = "plain" ]; then
+      assert_eq "show_cost=false (plain w=$tw idle) pure ASCII" "0" "$(LC_ALL=C grep -c '[^ -~]' <(printf '%s\n' "$SL_OFF_STRIP") || true)"
+    fi
+  done
+done
+
+# Non-destructive persistence check when show_cost=false
+assert_eq "show_cost=false still persists cost_usd > 0" "true" "$(jq -e '.cost_usd > 0' "$C_LOGS/cs_off_persist.json")"
+assert_eq "show_cost=false still persists main_cost_usd > 0" "true" "$(jq -e '.main_cost_usd > 0' "$C_LOGS/cs_off_persist.json")"
+assert_eq "show_cost=false still persists cost_source=est" "est" "$(jq -r '.cost_source' "$C_LOGS/cs_off_persist.json")"
+
+# Busy subagent spinner preserved when show_cost=false (wide/medium/narrow, status-sub off, plain, sync lock with 0 sub)
+"$C_JB/report.sh" set theme modern >/dev/null
+SL_OFF_BUSY_120=$(printf '%s' '{"session_id":"cs_off_busy","model":{"display_name":"Gemini 4 Hydrogen (Medium)"},"context_window":{"total_input_tokens":1000,"total_output_tokens":100,"used_percentage":32,"current_usage":{"input_tokens":1000,"cache_read_input_tokens":0}},"subagents":[{"status":"running"}],"quota":{"gemini-weekly":{"remaining_fraction":0.81}},"terminal_width":120}' | NO_COLOR=1 "$C_JB/statusline.sh")
+assert_eq "show_cost=false modern w=120 busy shows spinner + count" "true" "$(printf '%s' "$SL_OFF_BUSY_120" | grep -qE '│ [⠋⠙⠹⠸⠼⠴⠦⠧] 1 sub │' && echo true || echo false)"
+assert_not_contains "show_cost=false modern w=120 busy has zero \$" '$' "$SL_OFF_BUSY_120"
+
+SL_OFF_BUSY_85=$(printf '%s' '{"session_id":"cs_off_busy","model":{"display_name":"Gemini 4 Hydrogen (Medium)"},"context_window":{"total_input_tokens":1000,"total_output_tokens":100,"used_percentage":32,"current_usage":{"input_tokens":1000,"cache_read_input_tokens":0}},"subagents":[{"status":"running"}],"quota":{"gemini-weekly":{"remaining_fraction":0.81}},"terminal_width":85}' | NO_COLOR=1 "$C_JB/statusline.sh")
+assert_eq "show_cost=false modern w=85 busy shows spinner + count" "true" "$(printf '%s' "$SL_OFF_BUSY_85" | grep -qE '│ [⠋⠙⠹⠸⠼⠴⠦⠧] 1 sub │' && echo true || echo false)"
+
+SL_OFF_BUSY_60=$(printf '%s' '{"session_id":"cs_off_busy","model":{"display_name":"Gemini 4 Hydrogen (Medium)"},"context_window":{"total_input_tokens":1000,"total_output_tokens":100,"used_percentage":32,"current_usage":{"input_tokens":1000,"cache_read_input_tokens":0}},"subagents":[{"status":"running"}],"quota":{"gemini-weekly":{"remaining_fraction":0.81}},"terminal_width":60}' | NO_COLOR=1 "$C_JB/statusline.sh")
+assert_eq "show_cost=false modern w=60 busy shows bare spinner" "true" "$(printf '%s' "$SL_OFF_BUSY_60" | grep -qE '· [⠋⠙⠹⠸⠼⠴⠦⠧] ·' && echo true || echo false)"
+
+SL_OFF_SYNC_0=$(printf '%s' '{"session_id":"cs_sync","model":{"display_name":"Gemini 4 Hydrogen (Medium)"},"context_window":{"total_input_tokens":1000,"total_output_tokens":100,"used_percentage":32,"current_usage":{"input_tokens":1000,"cache_read_input_tokens":0}},"subagents":[],"quota":{"gemini-weekly":{"remaining_fraction":0.81}},"terminal_width":120}' | NO_COLOR=1 "$C_JB/statusline.sh")
+assert_eq "show_cost=false sync lock with 0 sub prints bare spinner" "true" "$(printf '%s' "$SL_OFF_SYNC_0" | grep -qE '│ [⠋⠙⠹⠸⠼⠴⠦⠧] │' && echo true || echo false)"
+assert_not_contains "show_cost=false sync lock never prints 0 sub" "0 sub" "$SL_OFF_SYNC_0"
+rmdir "$C_LOGS/.sub_cs_sync.lock" 2>/dev/null || true
+
+"$C_JB/report.sh" set status-sub off >/dev/null
+SL_OFF_NOSUBD=$(printf '%s' '{"session_id":"cs_off_busy","model":{"display_name":"Gemini 4 Hydrogen (Medium)"},"context_window":{"total_input_tokens":1000,"total_output_tokens":100,"used_percentage":32,"current_usage":{"input_tokens":1000,"cache_read_input_tokens":0}},"subagents":[{"status":"running"}],"quota":{"gemini-weekly":{"remaining_fraction":0.81}},"terminal_width":120}' | NO_COLOR=1 "$C_JB/statusline.sh")
+assert_eq "show_cost=false status-sub=off busy shows bare spinner" "true" "$(printf '%s' "$SL_OFF_NOSUBD" | grep -qE '│ [⠋⠙⠹⠸⠼⠴⠦⠧] │' && echo true || echo false)"
+"$C_JB/report.sh" set status-sub on >/dev/null
+
+"$C_JB/report.sh" set theme plain >/dev/null
+SL_OFF_PLAIN_BUSY=$(printf '%s' '{"session_id":"cs_off_busy","model":{"display_name":"Gemini 4 Hydrogen (Medium)"},"context_window":{"total_input_tokens":1000,"total_output_tokens":100,"used_percentage":32,"current_usage":{"input_tokens":1000,"cache_read_input_tokens":0}},"subagents":[{"status":"running"}],"quota":{"gemini-weekly":{"remaining_fraction":0.81}},"terminal_width":120}' | "$C_JB/statusline.sh")
+assert_eq "show_cost=false plain busy shows ASCII spinner + count" "true" "$(printf '%s' "$SL_OFF_PLAIN_BUSY" | grep -qE '\| [|/\\-] 1 sub \|' && echo true || echo false)"
+assert_eq "show_cost=false plain busy pure ASCII" "0" "$(LC_ALL=C grep -c '[^ -~]' <(printf '%s\n' "$SL_OFF_PLAIN_BUSY") || true)"
+"$C_JB/report.sh" set theme modern >/dev/null
+
+# 16c. report.sh Est. Cost vs Total Spend, weeks header, and show_cost=false layout/footer/auto-fit
+"$C_JB/report.sh" set cost on >/dev/null
+rm -f "$C_LOGS"/*.json
+
+# All API sessions -> Total Spend: and weeks Total
+cat << 'JSON' > "$C_LOGS/r_api_1.json"
+{"timestamp":"2026-11-23 10:00","session_id":"r_api_1","model":"Gemini 4 Hydrogen (High)","input_tokens":2000,"uncached_tokens":1000,"cache_tokens":1000,"output_tokens":200,"main_cost_usd":0.100,"subagent_cost_usd":0,"cost_usd":0.100,"cost_source":"api","user_prompts":2}
+JSON
+cat << 'JSON' > "$C_LOGS/r_api_2.json"
+{"timestamp":"2026-11-24 11:00","session_id":"r_api_2","model":"Gemini 4 Hydrogen (High)","input_tokens":2000,"uncached_tokens":1000,"cache_tokens":1000,"output_tokens":200,"main_cost_usd":0.200,"subagent_cost_usd":0,"cost_usd":0.200,"cost_source":"api","user_prompts":1}
+JSON
+REP_ALL_API=$(NO_COLOR=1 JENBACH_WIDTH=115 "$C_JB/report.sh" all)
+assert_contains "all-api report shows Total Spend:" "Total Spend: \$0.300" "$REP_ALL_API"
+assert_not_contains "all-api report omits Est. Cost:" "Est. Cost:" "$REP_ALL_API"
+assert_not_contains "all-api report omits Estimation only" "Estimation only" "$REP_ALL_API"
+assert_not_contains "all-api report omits ~ Estimated from token prices" "~ Estimated from token prices" "$REP_ALL_API"
+"$C_JB/report.sh" set theme plain >/dev/null
+REP_ALL_API_PLN=$(NO_COLOR=1 JENBACH_WIDTH=115 "$C_JB/report.sh" all)
+assert_contains "all-api plain shows Jenbach Usage (all)" "Jenbach Usage (all)" "$REP_ALL_API_PLN"
+assert_contains "all-api plain shows Total Spend:" "Total Spend: \$0.300" "$REP_ALL_API_PLN"
+assert_not_contains "all-api plain omits Estimation only" "Estimation only" "$REP_ALL_API_PLN"
+"$C_JB/report.sh" set cost off >/dev/null
+REP_ALL_API_OFF=$(NO_COLOR=1 JENBACH_WIDTH=115 "$C_JB/report.sh" all)
+assert_not_contains "all-api show_cost=false omits Estimation only" "Estimation only" "$REP_ALL_API_OFF"
+assert_not_contains "all-api show_cost=false omits Total Spend" "Total Spend" "$REP_ALL_API_OFF"
+"$C_JB/report.sh" set cost on >/dev/null
+"$C_JB/report.sh" set theme modern >/dev/null
+WEEKS_ALL_API=$(NO_COLOR=1 JENBACH_WIDTH=115 "$C_JB/report.sh" weeks)
+assert_contains "all-api weeks header shows Total" "Output Total" "$(printf '%s\n' "$WEEKS_ALL_API" | tr -s ' ')"
+assert_not_contains "all-api weeks omits Est. Cost" "Est. Cost" "$WEEKS_ALL_API"
+
+# Mixed (api + est) -> Est. Cost: ~$ and weeks Est. Cost, plus filter-scoped $all_api isolation
+cat << 'JSON' > "$C_LOGS/r_est_1.json"
+{"timestamp":"2026-11-25 12:00","session_id":"r_est_1","model":"Gemini 4 Hydrogen (High)","input_tokens":2000,"uncached_tokens":1000,"cache_tokens":1000,"output_tokens":200,"main_cost_usd":0.050,"subagent_cost_usd":0.025,"cost_usd":0.075,"cost_source":"est","has_subagents":true,"subagent_records":[{"session_id":"sub_r1","timestamp":"2026-11-25 12:01","model":"Gemini 3 Flash","uncached_tokens":500,"cache_tokens":500,"output_tokens":50,"cost_usd":0.010}],"user_prompts":1}
+JSON
+REP_MIXED=$(NO_COLOR=1 JENBACH_WIDTH=115 "$C_JB/report.sh" all)
+assert_contains "mixed report shows Est. Cost: ~\$" "Est. Cost: ~\$0.375" "$REP_MIXED"
+assert_contains "mixed report shows Subagent (API) residual when cost on" "Subagent (API)" "$REP_MIXED"
+assert_not_contains "mixed report omits Estimation only suffix" "Estimation only" "$REP_MIXED"
+assert_contains "mixed report shows ~ Estimated from token prices footer" "· ~ Estimated from token prices" "$REP_MIXED"
+MAX_RAW_MIXED=$(printf '%s\n' "$REP_MIXED" | awk '{ if (length($0) > m) m = length($0) } END { print m + 0 }')
+assert_eq "mixed report W115 raw <= 160" "true" "$([ "$MAX_RAW_MIXED" -le 160 ] && echo true || echo false)"
+assert_eq "mixed report (modern) unified visible width" "1" "$(printf '%s\n' "$REP_MIXED" | grep -E '^(╭|│|╰|Model |─|Gemini |GRAND |Date |[0-9]{2}-[0-9]{2} |[├└]─ )' | awk '{print length($0)}' | sort -u | wc -l | tr -d ' ')"
+"$C_JB/report.sh" set theme compact >/dev/null
+REP_MIXED_CMP=$(NO_COLOR=1 JENBACH_WIDTH=115 "$C_JB/report.sh" all)
+assert_contains "mixed compact report shows Est. Cost: ~\$" "Est. Cost: ~\$0.375" "$REP_MIXED_CMP"
+assert_contains "mixed compact report shows ~ Estimated from token prices footer" "· ~ Estimated from token prices" "$REP_MIXED_CMP"
+"$C_JB/report.sh" set theme modern >/dev/null
+REP_TODAY_API=$(NO_COLOR=1 JENBACH_TODAY=2026-11-23 JENBACH_WIDTH=115 "$C_JB/report.sh" today)
+assert_contains "filter-scoped today (api only) shows Total Spend:" "Total Spend: \$0.100" "$REP_TODAY_API"
+assert_not_contains "filter-scoped today (api only) omits ~ Estimated from token prices" "~ Estimated from token prices" "$REP_TODAY_API"
+WEEKS_MIXED=$(NO_COLOR=1 JENBACH_WIDTH=115 "$C_JB/report.sh" weeks)
+assert_contains "mixed weeks header shows Est. Cost" "Est. Cost" "$WEEKS_MIXED"
+
+# Legacy log missing cost_source and malformed cost_source -> treated as est -> Est. Cost: ~$
+rm -f "$C_LOGS/r_api_1.json" "$C_LOGS/r_api_2.json" "$C_LOGS/r_est_1.json"
+cat << 'JSON' > "$C_LOGS/r_leg_1.json"
+{"timestamp":"2026-11-26 09:00","session_id":"r_leg_1","model":"Gemini 4 Hydrogen (High)","input_tokens":2000,"uncached_tokens":1000,"cache_tokens":1000,"output_tokens":200,"main_cost_usd":0.040,"subagent_cost_usd":0,"cost_usd":0.040,"user_prompts":1}
+JSON
+cat << 'JSON' > "$C_LOGS/r_mal_1.json"
+{"timestamp":"2026-11-26 10:00","session_id":"r_mal_1","model":"Gemini 4 Hydrogen (High)","input_tokens":2000,"uncached_tokens":1000,"cache_tokens":1000,"output_tokens":200,"main_cost_usd":0.010,"subagent_cost_usd":0,"cost_usd":0.010,"cost_source":null,"user_prompts":1}
+JSON
+REP_LEG=$(NO_COLOR=1 JENBACH_WIDTH=115 "$C_JB/report.sh" all)
+assert_contains "legacy/null cost_source shows Est. Cost: ~\$" "Est. Cost: ~\$0.050" "$REP_LEG"
+assert_contains "legacy/null cost_source shows ~ Estimated from token prices" "· ~ Estimated from token prices" "$REP_LEG"
+rm -f "$C_LOGS/r_mal_1.json"
+WEEKS_LEG=$(NO_COLOR=1 JENBACH_WIDTH=115 "$C_JB/report.sh" weeks)
+assert_contains "legacy weeks header shows Est. Cost" "Est. Cost" "$WEEKS_LEG"
+
+# week & week #1 filters with estimated sessions across modern/plain and W115/W80
+REP_WK_MOD=$(NO_COLOR=1 JENBACH_TODAY=2026-11-28 JENBACH_WIDTH=115 "$C_JB/report.sh" week)
+assert_contains "week modern shows Jenbach Usage · week (" "Jenbach Usage · week (" "$REP_WK_MOD"
+assert_contains "week modern shows Est. Cost: ~\$" "Est. Cost: ~\$0.040" "$REP_WK_MOD"
+assert_not_contains "week modern omits Estimation only" "Estimation only" "$REP_WK_MOD"
+MAX_RAW_WK_MOD=$(printf '%s\n' "$REP_WK_MOD" | awk '{ if (length($0) > m) m = length($0) } END { print m + 0 }')
+assert_eq "week modern W115 raw <= 160" "true" "$([ "$MAX_RAW_WK_MOD" -le 160 ] && echo true || echo false)"
+assert_eq "week modern W115 unified visible width" "1" "$(printf '%s\n' "$REP_WK_MOD" | grep -E '^(╭|│|╰|Model |─|Gemini |GRAND |Date |[0-9]{2}-[0-9]{2} |[├└]─ )' | awk '{print length($0)}' | sort -u | wc -l | tr -d ' ')"
+
+REP_WK1_MOD=$(NO_COLOR=1 JENBACH_TODAY=2026-12-03 JENBACH_WIDTH=115 "$C_JB/report.sh" week 1)
+assert_contains "week #1 modern shows Jenbach Usage · week #1 (" "Jenbach Usage · week #1 (" "$REP_WK1_MOD"
+assert_contains "week #1 modern shows Est. Cost: ~\$" "Est. Cost: ~\$0.040" "$REP_WK1_MOD"
+assert_eq "week #1 modern W115 unified visible width" "1" "$(printf '%s\n' "$REP_WK1_MOD" | grep -E '^(╭|│|╰|Model |─|Gemini |GRAND |Date |[0-9]{2}-[0-9]{2} |[├└]─ )' | awk '{print length($0)}' | sort -u | wc -l | tr -d ' ')"
+
+REP_WK_MOD_80=$(NO_COLOR=1 JENBACH_TODAY=2026-11-28 JENBACH_WIDTH=80 "$C_JB/report.sh" week)
+assert_contains "week modern W80 shows Est. Cost: ~\$" "Est. Cost: ~\$0.040" "$REP_WK_MOD_80"
+WK80_KPI_W=$(printf '%s\n' "$REP_WK_MOD_80" | grep -m1 '^╭' | awk '{print length($0)}')
+assert_eq "week modern W80 KPI box width <= 78" "true" "$([ "$WK80_KPI_W" -le 78 ] && echo true || echo false)"
+
+"$C_JB/report.sh" set theme plain >/dev/null
+REP_WK_PLN=$(NO_COLOR=1 JENBACH_TODAY=2026-11-28 JENBACH_WIDTH=115 "$C_JB/report.sh" week)
+assert_contains "week plain shows Jenbach Usage (week (" "Jenbach Usage (week (" "$REP_WK_PLN"
+assert_contains "week plain shows Est. Cost: ~\$" "Est. Cost: ~\$0.040" "$REP_WK_PLN"
+assert_contains "week plain shows | ~ Estimated from token prices" "| ~ Estimated from token prices" "$REP_WK_PLN"
+assert_eq "week plain pure ASCII" "0" "$(LC_ALL=C grep -c '[^ -~]' <(printf '%s\n' "$REP_WK_PLN") || true)"
+MAX_RAW_WK_PLN=$(printf '%s\n' "$REP_WK_PLN" | awk '{ if (length($0) > m) m = length($0) } END { print m + 0 }')
+assert_eq "week plain W115 raw <= 160" "true" "$([ "$MAX_RAW_WK_PLN" -le 160 ] && echo true || echo false)"
+assert_eq "week plain W115 unified visible width" "1" "$(printf '%s\n' "$REP_WK_PLN" | grep -E '^(\+-|\||Model |-|Gemini |GRAND |Date |[0-9]{2}-[0-9]{2} |\|- )' | awk '{print length($0)}' | sort -u | wc -l | tr -d ' ')"
+"$C_JB/report.sh" set theme modern >/dev/null
+
+# Restore mixed fixture with Subagent (API) residual and test show_cost=false across themes & modes
+cat << 'JSON' > "$C_LOGS/r_est_1.json"
+{"timestamp":"2026-11-25 12:00","session_id":"r_est_1","model":"Gemini 4 Hydrogen (High)","input_tokens":2000,"uncached_tokens":1000,"cache_tokens":1000,"output_tokens":200,"main_cost_usd":0.050,"subagent_cost_usd":0.025,"cost_usd":0.075,"cost_source":"est","has_subagents":true,"subagent_records":[{"session_id":"sub_r1","timestamp":"2026-11-25 12:01","model":"Gemini 3 Flash","uncached_tokens":500,"cache_tokens":500,"output_tokens":50,"cost_usd":0.010}],"user_prompts":1}
+JSON
+"$C_JB/report.sh" set cost off >/dev/null
+
+for th in modern compact plain; do
+  "$C_JB/report.sh" set theme "$th" >/dev/null
+  for sm in split combined; do
+    "$C_JB/report.sh" set subagent-mode "$sm" >/dev/null
+    REP_OFF=$(NO_COLOR=1 JENBACH_WIDTH=115 "$C_JB/report.sh" all)
+    assert_not_contains "show_cost=false ($th $sm) has zero \$" '$' "$REP_OFF"
+    assert_not_contains "show_cost=false ($th $sm) omits Subagent (API)" "Subagent (API)" "$REP_OFF"
+    assert_not_contains "show_cost=false ($th $sm) omits Prices updated" "Prices updated:" "$REP_OFF"
+    assert_not_contains "show_cost=false ($th $sm) omits Est. Cost" "Est. Cost" "$REP_OFF"
+    assert_not_contains "show_cost=false ($th $sm) omits Total Spend" "Total Spend" "$REP_OFF"
+    assert_not_contains "show_cost=false ($th $sm) omits ~ Estimated from token prices" "~ Estimated from token prices" "$REP_OFF"
+    assert_not_contains "show_cost=false ($th $sm) has no │  │" '│  │' "$REP_OFF"
+    assert_not_contains "show_cost=false ($th $sm) has no | |" '| |' "$REP_OFF"
+    assert_contains "show_cost=false ($th $sm) keeps Sessions in KPI" "Sessions: 2" "$REP_OFF"
+    assert_not_contains "show_cost=false ($th $sm) omits Cost/Total header in RECENT SESSIONS" "Out  Cost" "$REP_OFF"
+    assert_not_contains "show_cost=false ($th $sm) omits Output  Total in USAGE BY MODEL" "Output  Total" "$REP_OFF"
+    MAX_RAW_OFF=$(printf '%s\n' "$REP_OFF" | awk '{ if (length($0) > m) m = length($0) } END { print m + 0 }')
+    assert_eq "show_cost=false ($th $sm) W115 raw <= 160" "true" "$([ "$MAX_RAW_OFF" -le 160 ] && echo true || echo false)"
+    if [ "$th" = "modern" ]; then
+      assert_eq "show_cost=false (modern $sm) unified visible width" "1" "$(printf '%s\n' "$REP_OFF" | grep -E '^(╭|│|╰|Model |─|Gemini |GRAND |Date |[0-9]{2}-[0-9]{2} |[├└]─ )' | awk '{print length($0)}' | sort -u | wc -l | tr -d ' ')"
+    elif [ "$th" = "plain" ]; then
+      assert_eq "show_cost=false (plain $sm) pure ASCII" "0" "$(LC_ALL=C grep -c '[^ -~]' <(printf '%s\n' "$REP_OFF") || true)"
+      assert_eq "show_cost=false (plain $sm) unified visible width" "1" "$(printf '%s\n' "$REP_OFF" | grep -E '^(\+-|\||Model |-|Gemini |GRAND |Date |[0-9]{2}-[0-9]{2} |\|- )' | awk '{print length($0)}' | sort -u | wc -l | tr -d ' ')"
+    fi
+  done
+done
+
+"$C_JB/report.sh" set theme modern >/dev/null
+"$C_JB/report.sh" set subagent-mode split >/dev/null
+
+# show_cost=false with show_history=false omits Prices updated footer; truncated footer omits Prices suffix
+"$C_JB/report.sh" set history off >/dev/null
+REP_OFF_NOHIST=$(NO_COLOR=1 JENBACH_WIDTH=115 "$C_JB/report.sh" all)
+assert_not_contains "show_cost=false history=off omits Prices updated" "Prices updated:" "$REP_OFF_NOHIST"
+"$C_JB/report.sh" set history on >/dev/null
+
+REP_OFF_N1=$(NO_COLOR=1 JENBACH_WIDTH=115 "$C_JB/report.sh" all -n 1)
+assert_contains "show_cost=false truncated keeps Showing footer" "Showing 1 of 2 sessions." "$REP_OFF_N1"
+assert_not_contains "show_cost=false truncated omits Prices suffix" "Prices:" "$REP_OFF_N1"
+
+# show_cost=false jenbach weeks -> 7 columns, zero $, unified width
+WEEKS_OFF=$(NO_COLOR=1 JENBACH_WIDTH=115 "$C_JB/report.sh" weeks)
+assert_not_contains "show_cost=false weeks has zero \$" '$' "$WEEKS_OFF"
+assert_not_contains "show_cost=false weeks omits Total" "Total" "$WEEKS_OFF"
+assert_not_contains "show_cost=false weeks omits Est. Cost" "Est. Cost" "$WEEKS_OFF"
+assert_eq "show_cost=false weeks unified visible width" "1" "$(printf '%s\n' "$WEEKS_OFF" | grep -E '^(#|─|0 |GRAND )' | awk '{print length($0)}' | sort -u | wc -l | tr -d ' ')"
+
+# show_cost=false auto_fit_height: reclaimed untrimmed line vs truncated <= 20 lines at JENBACH_HEIGHT=28
+rm -f "$C_LOGS"/*.json
+for i in 1 2 3 4 5; do
+  cat << JSON > "$C_LOGS/af_0${i}.json"
+{"timestamp":"2026-11-28 10:0${i}","session_id":"af_0${i}","model":"Gemini 4 Hydrogen (High)","input_tokens":1000,"uncached_tokens":500,"cache_tokens":500,"output_tokens":100,"main_cost_usd":0.010,"subagent_cost_usd":0,"cost_usd":0.010,"cost_source":"est","user_prompts":1}
+JSON
+done
+# With 1 model row ($model_rows=2), fixed_lines = 8 + 5 + (2+5) + 4 = 24. At JENBACH_HEIGHT=28:
+# show_cost=true -> row_budget=4 -> 5 sessions truncate to 4.
+# show_cost=false -> cand_rows=5 <= 28 - (24 - 1) = 5 -> all 5 fit without truncation, total lines = 20!
+"$C_JB/report.sh" set cost on >/dev/null
+REP_AF_ON=$(NO_COLOR=1 JENBACH_WIDTH=115 JENBACH_HEIGHT=28 "$C_JB/report.sh" all)
+assert_contains "show_cost=true H=28 5 sessions truncates to 4" "RECENT SESSIONS (SHOWING 4 OF 5)" "$REP_AF_ON"
+
+"$C_JB/report.sh" set cost off >/dev/null
+REP_AF_OFF=$(NO_COLOR=1 JENBACH_WIDTH=115 JENBACH_HEIGHT=28 "$C_JB/report.sh" all)
+assert_not_contains "show_cost=false H=28 reclaims Prices line and shows all 5" "SHOWING 4 OF 5" "$REP_AF_OFF"
+assert_eq "show_cost=false H=28 reclaimed line count <= 20" "true" "$([ "$(printf '%s\n' "$REP_AF_OFF" | wc -l)" -le 20 ] && echo true || echo false)"
+
+# Add 2 more sessions so truncation IS required even with show_cost=false -> must still stay <= 20 lines
+for i in 6 7; do
+  cat << JSON > "$C_LOGS/af_0${i}.json"
+{"timestamp":"2026-11-28 10:0${i}","session_id":"af_0${i}","model":"Gemini 4 Hydrogen (High)","input_tokens":1000,"uncached_tokens":500,"cache_tokens":500,"output_tokens":100,"main_cost_usd":0.010,"subagent_cost_usd":0,"cost_usd":0.010,"cost_source":"est","user_prompts":1}
+JSON
+done
+REP_AF_OFF_TRUNC=$(NO_COLOR=1 JENBACH_WIDTH=115 JENBACH_HEIGHT=28 "$C_JB/report.sh" all)
+assert_contains "show_cost=false H=28 7 sessions truncates to 4" "RECENT SESSIONS (SHOWING 4 OF 7)" "$REP_AF_OFF_TRUNC"
+assert_eq "show_cost=false H=28 truncated line count <= 20" "true" "$([ "$(printf '%s\n' "$REP_AF_OFF_TRUNC" | wc -l)" -le 20 ] && echo true || echo false)"
+
+# jenbach info, jenbach config, jenbach prices, set cost validation & restore
+INFO_OFF=$(NO_COLOR=1 "$C_JB/report.sh" info)
+assert_contains "jenbach info shows cost=off" "Display    : subagent_mode=split, status_sub=on, cost=off" "$INFO_OFF"
+assert_eq "jenbach info with cost=off unified box width" "1" "$(printf '%s\n' "$INFO_OFF" | grep -E '^(╭|│|╰)' | awk '{print length($0)}' | sort -u | wc -l | tr -d ' ')"
+
+PRICES_WHILE_OFF=$(NO_COLOR=1 "$C_JB/report.sh" prices)
+assert_contains "jenbach prices still works when show_cost=false" "MODEL PRICING PER 1M TOKENS" "$PRICES_WHILE_OFF"
+assert_contains "jenbach prices still displays \$ amounts when show_cost=false" '$1.500' "$PRICES_WHILE_OFF"
+
+CFG_OUT_OFF=$(NO_COLOR=1 "$C_JB/report.sh" config)
+assert_contains "config non-TTY lists set cost [on|off]" "!jenbach set cost [on|off]" "$CFG_OUT_OFF"
+assert_contains "config non-TTY shows [15] Show Cost / Est. Cost" "[15] Show Cost / Est. Cost" "$CFG_OUT_OFF"
+assert_contains "config non-TTY shows [16] Reset / Clear All Session Logs" "[16] Reset / Clear All Session Logs" "$CFG_OUT_OFF"
+
+if "$C_JB/report.sh" set cost invalid >/dev/null 2>&1; then
+  echo "FAIL: set cost invalid should exit 1" >&2
+  FAIL=$((FAIL + 1))
+else
+  PASS=$((PASS + 1))
+fi
+
+"$C_JB/report.sh" set cost on >/dev/null
+INFO_ON=$(NO_COLOR=1 "$C_JB/report.sh" info)
+assert_contains "jenbach info shows cost=on after re-enable" "Display    : subagent_mode=split, status_sub=on, cost=on" "$INFO_ON"
+
+# install.sh preserves existing show_cost=false on re-install
+"$C_JB/report.sh" set cost off >/dev/null
+bash "$REPO_DIR/install.sh" >/dev/null
+assert_eq "install.sh preserves existing show_cost=false" "false" "$(jq -r '.show_cost' "$C_JB/report_config.json")"
+
+export HOME="$HOME_BAK2"
+rm -rf "$COST_DIR"
 
 echo "Tests finished: $PASS passed, $FAIL failed."
 [ "$FAIL" -eq 0 ]

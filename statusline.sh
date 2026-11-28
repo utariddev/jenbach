@@ -74,7 +74,7 @@ OUTPUT=$(printf '%s' "$INPUT" | jq -L "$LIB_DIR" -r --arg now "$NOW" --arg sid "
   include "common";
 
   ($prev_raw | try fromjson catch {} | if type == "object" then . else {} end) as $prev |
-  ($cfg_raw | try fromjson catch {} | if type == "object" then {"statusline_short_tokens":true,"statusline_subagent_detail":true,"chain_enabled":true,"theme":"modern","color":"auto"} + . else {"statusline_short_tokens":true,"statusline_subagent_detail":true,"chain_enabled":true,"theme":"modern","color":"auto"} end) as $cfg |
+  ($cfg_raw | try fromjson catch {} | if type == "object" then {"statusline_short_tokens":true,"statusline_subagent_detail":true,"chain_enabled":true,"theme":"modern","color":"auto","show_cost":true} + . else {"statusline_short_tokens":true,"statusline_subagent_detail":true,"chain_enabled":true,"theme":"modern","color":"auto","show_cost":true} end) as $cfg |
   ($prices_raw | try fromjson catch {} | if type == "object" then . else {} end) as $prices |
   ($sub_raw | try fromjson catch {} | if type == "object" then . else {} end) as $sub_sidecar |
 
@@ -83,6 +83,7 @@ OUTPUT=$(printf '%s' "$INPUT" | jq -L "$LIB_DIR" -r --arg now "$NOW" --arg sid "
   ($cfg.color // "auto") as $color_mode |
   (if ($plain or $color_mode == "off" or $no_color != "") then false else true end) as $use_color |
   ($cfg.statusline_short_tokens != false) as $short |
+  ($cfg.show_cost != false) as $show_cost |
   (.terminal_width // 120) as $tw |
 
   def qfrac(q):
@@ -136,9 +137,13 @@ OUTPUT=$(printf '%s' "$INPUT" | jq -L "$LIB_DIR" -r --arg now "$NOW" --arg sid "
      ($prev_main_cost + $main_turn_cost)
    end) as $main_cost |
   (if (.cost.total_usd // 0) > 0 then ([.cost.total_usd, ($main_cost + $sub_cost)] | max) else ($main_cost + $sub_cost) end) as $fcost |
+  (if (.cost.total_usd // 0) > 0 then "api"
+   elif ($prev.cost_source // "") == "api" then "api"
+   else "est" end) as $cost_source |
   (($sub_total > 0) or ($sub_cost > 0) or (($sub_records | length) > 0) or ($prev.has_subagents == true)) as $has_subagents |
 
-  fmt_usd3($fcost) as $cost_str |
+  (if $cost_source == "est" then "~" else "" end) as $cost_prefix |
+  ($cost_prefix + fmt_usd3($fcost)) as $cost_str |
   (if $sub_cost > 0 then (if (($sub_cost * 1000) | round) == 0 then "<$0.001" else fmt_usd3($sub_cost) end) else "" end) as $sub_str |
   ($sub_running == "true" or $sub_syncing == "true") as $is_sub_busy |
   subagent_spinner($sub_frame; $plain) as $sp |
@@ -150,7 +155,7 @@ OUTPUT=$(printf '%s' "$INPUT" | jq -L "$LIB_DIR" -r --arg now "$NOW" --arg sid "
      elif ($sub_cost > 0) then
        (if $tw >= 75 then "(Sub: \($sub_str))" else "" end)
      elif $is_sub_busy then
-       (if $tw >= 75 then "(\($sp) \($sub_total) sub)" else $sp end)
+       (if $tw >= 75 then (if $sub_total > 0 then "(\($sp) \($sub_total) sub)" else $sp end) else $sp end)
      else "" end
    else
      (if $is_sub_busy then $sp else "" end)
@@ -170,28 +175,36 @@ OUTPUT=$(printf '%s' "$INPUT" | jq -L "$LIB_DIR" -r --arg now "$NOW" --arg sid "
 
   paint("│"; "dim"; $use_color) as $sep |
   paint("·"; "dim"; $use_color) as $dot |
+  (if $show_sub_detail and $tw >= 75 and $sub_total > 0 then "\($sp) \($sub_total) sub" else $sp end) as $busy_only |
+  (if $show_cost then " | \($cost_disp_plain)"
+   elif $is_sub_busy then " | \($busy_only)"
+   else "" end) as $mid_plain |
+  (if $tw >= 75 then $sep else $dot end) as $msep |
+  (if $show_cost then " \($msep) \($cost_disp_color)"
+   elif $is_sub_busy then " \($msep) \(paint($busy_only; "magenta"; $use_color))"
+   else "" end) as $mid_color |
 
   (if $plain then
     (if $tw >= 105 then
-      "\($model) | In: \(fmt_tok($ci; $short)) (\($cpct)% cache) Out: \(fmt_tok($co; $short)) | Ctx [\(progress_bar($ctx_pct; 6; true))] \($ctx_pct)% | \($cost_disp_plain) | Wk [\(if $wf != null then progress_bar(($wf * 100); 6; true) else "------" end)] \($wrem)"
+      "\($model) | In: \(fmt_tok($ci; $short)) (\($cpct)% cache) Out: \(fmt_tok($co; $short)) | Ctx [\(progress_bar($ctx_pct; 6; true))] \($ctx_pct)%\($mid_plain) | Wk [\(if $wf != null then progress_bar(($wf * 100); 6; true) else "------" end)] \($wrem)"
      elif $tw >= 75 then
-      "\(short_model($model; true)) | In: \(fmt_tok($ci; $short)) (\($cpct)%) Out: \(fmt_tok($co; $short)) | Ctx: \($ctx_pct)% | \($cost_disp_plain) | Wk: \($wrem)"
+      "\(short_model($model; true)) | In: \(fmt_tok($ci; $short)) (\($cpct)%) Out: \(fmt_tok($co; $short)) | Ctx: \($ctx_pct)%\($mid_plain) | Wk: \($wrem)"
      else
-      "\(short_model($model; true)) | Ctx \($ctx_pct)% | \($cost_disp_plain) | Wk \($wrem)"
+      "\(short_model($model; true)) | Ctx \($ctx_pct)%\($mid_plain) | Wk \($wrem)"
      end)
    elif ($theme == "modern" and $tw >= 105) then
-    "\(paint("◆ \($model)"; "bold_cyan"; $use_color)) \($sep) ↓\(fmt_tok($ci; $short)) \(paint("(\($cpct)% cache)"; $cache_c; $use_color)) ↑\(fmt_tok($co; $short)) \($sep) Ctx \(paint(progress_bar($ctx_pct; 6; false); $ctx_c; $use_color)) \(paint("\($ctx_pct)%"; $ctx_c; $use_color)) \($sep) \($cost_disp_color) \($sep) Wk \(paint((if $wf != null then progress_bar(($wf * 100); 6; false) else "░░░░░░" end); $wk_c; $use_color)) \(paint($wrem; $wk_c; $use_color))"
+    "\(paint("◆ \($model)"; "bold_cyan"; $use_color)) \($sep) ↓\(fmt_tok($ci; $short)) \(paint("(\($cpct)% cache)"; $cache_c; $use_color)) ↑\(fmt_tok($co; $short)) \($sep) Ctx \(paint(progress_bar($ctx_pct; 6; false); $ctx_c; $use_color)) \(paint("\($ctx_pct)%"; $ctx_c; $use_color))\($mid_color) \($sep) Wk \(paint((if $wf != null then progress_bar(($wf * 100); 6; false) else "░░░░░░" end); $wk_c; $use_color)) \(paint($wrem; $wk_c; $use_color))"
    elif ($tw >= 75) then
-    "\(paint("◆ \(short_model($model; false))"; "bold_cyan"; $use_color)) \($sep) ↓\(fmt_tok($ci; $short)) \(paint("(\($cpct)%)"; $cache_c; $use_color)) ↑\(fmt_tok($co; $short)) \($sep) Ctx \(paint("\($ctx_pct)%"; $ctx_c; $use_color)) \($sep) \($cost_disp_color) \($sep) Wk \(paint($wrem; $wk_c; $use_color))"
+    "\(paint("◆ \(short_model($model; false))"; "bold_cyan"; $use_color)) \($sep) ↓\(fmt_tok($ci; $short)) \(paint("(\($cpct)%)"; $cache_c; $use_color)) ↑\(fmt_tok($co; $short)) \($sep) Ctx \(paint("\($ctx_pct)%"; $ctx_c; $use_color))\($mid_color) \($sep) Wk \(paint($wrem; $wk_c; $use_color))"
    else
-    "\(paint("◆ \(short_model($model; false))"; "bold_cyan"; $use_color)) \($dot) Ctx \(paint("\($ctx_pct)%"; $ctx_c; $use_color)) \($dot) \($cost_disp_color) \($dot) Wk \(paint($wrem; $wk_c; $use_color))"
+    "\(paint("◆ \(short_model($model; false))"; "bold_cyan"; $use_color)) \($dot) Ctx \(paint("\($ctx_pct)%"; $ctx_c; $use_color))\($mid_color) \($dot) Wk \(paint($wrem; $wk_c; $use_color))"
    end) as $hud_line |
 
   ([($prev.user_prompts | if type == "number" then . else 0 end), $cur_prompts] | max) as $user_prompts |
-  (($cu != $pu) or ($cc != $pc) or ($co != $po) or ($max_tot_in != $prev_tot_in) or $sig_changed or ($model != ($prev.model // "")) or ($fcost != ($prev.cost_usd // 0)) or ($sub_cost != $prev_sub) or ($main_cost != ($prev.main_cost_usd // -1)) or ($has_subagents != ($prev.has_subagents // false)) or ($sub_records != ($prev.subagent_records // [])) or ($user_prompts != ($prev.user_prompts | if type == "number" then . else -1 end))) as $state_changed |
+  (($cu != $pu) or ($cc != $pc) or ($co != $po) or ($max_tot_in != $prev_tot_in) or $sig_changed or ($model != ($prev.model // "")) or ($fcost != ($prev.cost_usd // 0)) or ($sub_cost != $prev_sub) or ($main_cost != ($prev.main_cost_usd // -1)) or ($cost_source != ($prev.cost_source // "")) or ($has_subagents != ($prev.has_subagents // false)) or ($sub_records != ($prev.subagent_records // [])) or ($user_prompts != ($prev.user_prompts | if type == "number" then . else -1 end))) as $state_changed |
 
   $hud_line,
-  (if (($ci > 0 or $fcost > 0) and $sid != "none" and $state_changed) then ({timestamp:$now, session_id:$sid, last_turn_sig:$sig, last_tot_in:$max_tot_in, model:$model, input_tokens:$ci, uncached_tokens:$cu, cache_tokens:$cc, cache_pct:$cpct, output_tokens:$co, main_cost_usd:$main_cost, subagent_cost_usd:$sub_cost, cost_usd:$fcost, has_subagents:$has_subagents, subagent_records:$sub_records, user_prompts:$user_prompts} | tojson) else "" end),
+  (if (($ci > 0 or $fcost > 0) and $sid != "none" and $state_changed) then ({timestamp:$now, session_id:$sid, last_turn_sig:$sig, last_tot_in:$max_tot_in, model:$model, input_tokens:$ci, uncached_tokens:$cu, cache_tokens:$cc, cache_pct:$cpct, output_tokens:$co, main_cost_usd:$main_cost, subagent_cost_usd:$sub_cost, cost_usd:$fcost, cost_source:$cost_source, has_subagents:$has_subagents, subagent_records:$sub_records, user_prompts:$user_prompts} | tojson) else "" end),
   (if ($cfg.chain_enabled == false) then "" else (($cfg.chained_command // "") | tostring | gsub("[\r\n]+"; " ")) end)
 ' 2>/dev/null)
 
