@@ -178,9 +178,18 @@ assert_eq "month_offset_ym pre-0000" "null" "$(jq -L "$LIB_DIR" -rn 'include "co
 assert_eq "month_offset_ym invalid date" "null" "$(jq -L "$LIB_DIR" -rn 'include "common"; month_offset_ym("bad"; 0)')"
 assert_eq "month_offset_ym negative offset" "null" "$(jq -L "$LIB_DIR" -rn 'include "common"; month_offset_ym("2026-01-01"; -1)')"
 
-assert_eq "subagent_spinner(0, false)" "⠋" "$(jq -L "$LIB_DIR" -rn 'include "common"; subagent_spinner(0; false)')"
-assert_eq "subagent_spinner(7, false)" "⠧" "$(jq -L "$LIB_DIR" -rn 'include "common"; subagent_spinner(7; false)')"
-assert_eq "subagent_spinner(8, false)" "⠋" "$(jq -L "$LIB_DIR" -rn 'include "common"; subagent_spinner(8; false)')"
+assert_eq "subagent_spinner(0, false)" "⣷" "$(jq -L "$LIB_DIR" -rn 'include "common"; subagent_spinner(0; false)')"
+assert_eq "subagent_spinner(1, false)" "⣯" "$(jq -L "$LIB_DIR" -rn 'include "common"; subagent_spinner(1; false)')"
+assert_eq "subagent_spinner(2, false)" "⣟" "$(jq -L "$LIB_DIR" -rn 'include "common"; subagent_spinner(2; false)')"
+assert_eq "subagent_spinner(3, false)" "⡿" "$(jq -L "$LIB_DIR" -rn 'include "common"; subagent_spinner(3; false)')"
+assert_eq "subagent_spinner(4, false)" "⢿" "$(jq -L "$LIB_DIR" -rn 'include "common"; subagent_spinner(4; false)')"
+assert_eq "subagent_spinner(5, false)" "⣻" "$(jq -L "$LIB_DIR" -rn 'include "common"; subagent_spinner(5; false)')"
+assert_eq "subagent_spinner(6, false)" "⣽" "$(jq -L "$LIB_DIR" -rn 'include "common"; subagent_spinner(6; false)')"
+assert_eq "subagent_spinner(7, false)" "⣾" "$(jq -L "$LIB_DIR" -rn 'include "common"; subagent_spinner(7; false)')"
+assert_eq "subagent_spinner(8, false)" "⣷" "$(jq -L "$LIB_DIR" -rn 'include "common"; subagent_spinner(8; false)')"
+assert_eq "subagent_spinner(3.9, false)" "⡿" "$(jq -L "$LIB_DIR" -rn 'include "common"; subagent_spinner(3.9; false)')"
+assert_eq "subagent_spinner(-1, false)" "⣯" "$(jq -L "$LIB_DIR" -rn 'include "common"; subagent_spinner(-1; false)')"
+assert_eq "subagent_spinner(null, false)" "⣷" "$(jq -L "$LIB_DIR" -rn 'include "common"; subagent_spinner(null; false)')"
 assert_eq "subagent_spinner(-1, true)" "/" "$(jq -L "$LIB_DIR" -rn 'include "common"; subagent_spinner(-1; true)')"
 assert_eq "subagent_spinner(null, true)" "|" "$(jq -L "$LIB_DIR" -rn 'include "common"; subagent_spinner(null; true)')"
 
@@ -1430,7 +1439,7 @@ OUT_SUB_BUSY=$(PATH="$MOCK_PY_DIR:$PATH" bash -c 'printf "%s" "$1" | "$2"' _ "$P
 T_END=$(date +%s)
 assert_eq "statusline non-blocking <= 2s on sleeping python3" "true" "$([ $((T_END - T_START)) -le 2 ] && echo true || echo false)"
 assert_contains "statusline busy shows (Sub: ...)" "(Sub: \$0.068 " "$OUT_SUB_BUSY"
-assert_eq "statusline modern busy has Braille spinner" "true" "$(printf '%s' "$OUT_SUB_BUSY" | grep -qE '[⠋⠙⠹⠸⠼⠴⠦⠧]' && echo true || echo false)"
+assert_eq "statusline modern busy has Braille spinner" "true" "$(printf '%s' "$OUT_SUB_BUSY" | grep -qE '[⣷⣯⣟⡿⢿⣻⣽⣾]' && echo true || echo false)"
 
 # Plain spinner test
 "$JB_DIR/report.sh" set theme plain >/dev/null
@@ -1446,7 +1455,7 @@ rm -rf "$MOCK_PY_DIR" "$JB_DIR/usage_logs/.sub_${ROOT_SID}.lock"
 "$JB_DIR/report.sh" set status-sub off >/dev/null
 OUT_SUB_OFF=$(printf '%s' "$PAYLOAD_SUB_RUN" | "$JB_DIR/statusline.sh")
 assert_not_contains "status-sub off hides (Sub:" "(Sub:" "$OUT_SUB_OFF"
-assert_eq "status-sub off still shows spinner when busy" "true" "$(printf '%s' "$OUT_SUB_OFF" | grep -qE '[⠋⠙⠹⠸⠼⠴⠦⠧]' && echo true || echo false)"
+assert_eq "status-sub off still shows spinner when busy" "true" "$(printf '%s' "$OUT_SUB_OFF" | grep -qE '[⣷⣯⣟⡿⢿⣻⣽⣾]' && echo true || echo false)"
 "$JB_DIR/report.sh" set status-sub on >/dev/null
 
 # Zero double-counting across repeated ticks (Pro total_usd == 0 and API total_usd > 0)
@@ -1686,11 +1695,11 @@ SYNC_TEST_DIR=$(mktemp -d)
   jenbach_maybe_sync_subagents "$SYNC_TEST_DIR" "s1m" "$HOME/.gemini/antigravity-cli" "$JB_DIR/prices.json" "$JB_DIR/lib" "1_1" "2026-11-22 12:00"
   for _ in $(seq 1 30); do
     _ttl_sig=$(cat "$SYNC_TEST_DIR/.sub_s1m.ttl" 2>/dev/null || echo "")
-    [ "${_ttl_sig#* }" = "1_1" ] && break
+    [ "${_ttl_sig#* }" = "1_1 0" ] && break
     sleep 0.05
   done
   _ttl_sig=$(cat "$SYNC_TEST_DIR/.sub_s1m.ttl")
-  [ "${_ttl_sig#* }" = "1_1" ] || exit 1
+  [ "${_ttl_sig#* }" = "1_1 0" ] || exit 1
 
   # Active lock (<= 30s) -> returns 0 without overwriting TTL
   mkdir -p "$SYNC_TEST_DIR/.sub_s2.lock"
@@ -1718,7 +1727,7 @@ rm -rf "$SYNC_TEST_DIR"
 # Statusline narrow (<75) + zero-cost busy + non-array .subagents + legacy $prev + status-sub off idle + API total <= sub_cost
 OUT_NAR_BUSY=$(printf '%s' "$PAYLOAD_SUB_RUN" | jq -c '. + {terminal_width: 60}' | "$JB_DIR/statusline.sh")
 assert_not_contains "narrow busy hides (Sub: text" "(Sub:" "$OUT_NAR_BUSY"
-assert_eq "narrow busy shows spinner" "true" "$(printf '%s' "$OUT_NAR_BUSY" | grep -qE '[⠋⠙⠹⠸⠼⠴⠦⠧]' && echo true || echo false)"
+assert_eq "narrow busy shows spinner" "true" "$(printf '%s' "$OUT_NAR_BUSY" | grep -qE '[⣷⣯⣟⡿⢿⣻⣽⣾]' && echo true || echo false)"
 
 OUT_NAR_IDLE=$(printf '%s' "$PAYLOAD_SUB_DONE" | jq -c '. + {terminal_width: 60}' | "$JB_DIR/statusline.sh")
 assert_not_contains "narrow idle hides (Sub: text" "(Sub:" "$OUT_NAR_IDLE"
@@ -1733,7 +1742,7 @@ for _ in $(seq 1 40); do [ ! -d "$JB_DIR/usage_logs/.sub_${ROOT_SID}.lock" ] && 
 printf '%s %s\n' "$(( $(date +%s) + 60 ))" "1_1" > "$JB_DIR/usage_logs/.sub_${ROOT_SID}.ttl"
 OUT_OFF_IDLE=$(printf '%s' "$PAYLOAD_SUB_DONE" | "$JB_DIR/statusline.sh")
 assert_not_contains "status-sub off idle hides (Sub:" "(Sub:" "$OUT_OFF_IDLE"
-assert_eq "status-sub off idle has no spinner" "false" "$(jq -rn --arg s "$OUT_OFF_IDLE" '$s | test("[⠋⠙⠹⠸⠼⠴⠦⠧]")')"
+assert_eq "status-sub off idle has no spinner" "false" "$(jq -rn --arg s "$OUT_OFF_IDLE" '$s | test("[⣷⣯⣟⡿⢿⣻⣽⣾]")')"
 "$JB_DIR/report.sh" set status-sub on >/dev/null
 
 # Legacy $prev without main_cost_usd (both orig_cost >= orig_sub and orig_cost < orig_sub)
@@ -1754,7 +1763,7 @@ OUT_ZERO_BUSY=$(printf '%s' '{"session_id":"zero-busy","model":{"display_name":"
 assert_contains "zero-cost busy shows (sp 1 sub)" "1 sub)" "$OUT_ZERO_BUSY"
 OUT_ZERO_BUSY_NAR=$(printf '%s' '{"session_id":"zero-busy","model":{"display_name":"Flash"},"context_window":{"total_input_tokens":100,"total_output_tokens":10,"used_percentage":1},"cost":{"total_usd":0},"subagents":[{"id":"a","status":"running"}],"terminal_width":60}' | "$JB_DIR/statusline.sh")
 assert_not_contains "zero-cost busy narrow hides 1 sub)" "1 sub)" "$OUT_ZERO_BUSY_NAR"
-assert_eq "zero-cost busy narrow shows spinner" "true" "$(jq -rn --arg s "$OUT_ZERO_BUSY_NAR" '$s | test("[⠋⠙⠹⠸⠼⠴⠦⠧]")')"
+assert_eq "zero-cost busy narrow shows spinner" "true" "$(jq -rn --arg s "$OUT_ZERO_BUSY_NAR" '$s | test("[⣷⣯⣟⡿⢿⣻⣽⣾]")')"
 rm -f "$JB_DIR/usage_logs/zero-busy.json"
 
 # Report: KPI <$0.001 subagent + residual Subagent (API) when sub_records_sum > 0 + nested _nsj staleness
@@ -2759,7 +2768,7 @@ assert_eq "sticky api keeps cost_source=api" "api" "$(jq -r '.cost_source' "$C_L
 mkdir -p "$C_LOGS/.sub_cs_sync.lock"
 SL_SYNC_EMPTY=$(printf '%s' '{"session_id":"cs_sync","model":{"display_name":"Gemini 4 Hydrogen (Medium)"},"context_window":{"total_input_tokens":1000,"total_output_tokens":100,"used_percentage":5,"current_usage":{"input_tokens":1000,"cache_read_input_tokens":0}},"subagents":[],"terminal_width":120}' | NO_COLOR=1 "$C_JB/statusline.sh")
 assert_not_contains "sync lock with 0 subagents never prints 0 sub" "0 sub" "$SL_SYNC_EMPTY"
-assert_eq "sync lock with 0 subagents prints bare spinner" "true" "$(printf '%s' "$SL_SYNC_EMPTY" | grep -qE '│ ~\$0\.002 [⠋⠙⠹⠸⠼⠴⠦⠧] │' && echo true || echo false)"
+assert_eq "sync lock with 0 subagents prints bare spinner" "true" "$(printf '%s' "$SL_SYNC_EMPTY" | grep -qE '│ ~\$0\.002 [⣷⣯⣟⡿⢿⣻⣽⣾] │' && echo true || echo false)"
 
 # 16b. statusline.sh with show_cost=false across widths (120/85/60) x themes (modern/compact/plain) + spinner + persistence
 "$C_JB/report.sh" set cost off >/dev/null
@@ -2788,23 +2797,23 @@ assert_eq "show_cost=false still persists cost_source=est" "est" "$(jq -r '.cost
 # Busy subagent spinner preserved when show_cost=false (wide/medium/narrow, status-sub off, plain, sync lock with 0 sub)
 "$C_JB/report.sh" set theme modern >/dev/null
 SL_OFF_BUSY_120=$(printf '%s' '{"session_id":"cs_off_busy","model":{"display_name":"Gemini 4 Hydrogen (Medium)"},"context_window":{"total_input_tokens":1000,"total_output_tokens":100,"used_percentage":32,"current_usage":{"input_tokens":1000,"cache_read_input_tokens":0}},"subagents":[{"status":"running"}],"quota":{"gemini-weekly":{"remaining_fraction":0.81}},"terminal_width":120}' | NO_COLOR=1 "$C_JB/statusline.sh")
-assert_eq "show_cost=false modern w=120 busy shows spinner + count" "true" "$(printf '%s' "$SL_OFF_BUSY_120" | grep -qE '│ [⠋⠙⠹⠸⠼⠴⠦⠧] 1 sub │' && echo true || echo false)"
+assert_eq "show_cost=false modern w=120 busy shows spinner + count" "true" "$(printf '%s' "$SL_OFF_BUSY_120" | grep -qE '│ [⣷⣯⣟⡿⢿⣻⣽⣾] 1 sub │' && echo true || echo false)"
 assert_not_contains "show_cost=false modern w=120 busy has zero \$" '$' "$SL_OFF_BUSY_120"
 
 SL_OFF_BUSY_85=$(printf '%s' '{"session_id":"cs_off_busy","model":{"display_name":"Gemini 4 Hydrogen (Medium)"},"context_window":{"total_input_tokens":1000,"total_output_tokens":100,"used_percentage":32,"current_usage":{"input_tokens":1000,"cache_read_input_tokens":0}},"subagents":[{"status":"running"}],"quota":{"gemini-weekly":{"remaining_fraction":0.81}},"terminal_width":85}' | NO_COLOR=1 "$C_JB/statusline.sh")
-assert_eq "show_cost=false modern w=85 busy shows spinner + count" "true" "$(printf '%s' "$SL_OFF_BUSY_85" | grep -qE '│ [⠋⠙⠹⠸⠼⠴⠦⠧] 1 sub │' && echo true || echo false)"
+assert_eq "show_cost=false modern w=85 busy shows spinner + count" "true" "$(printf '%s' "$SL_OFF_BUSY_85" | grep -qE '│ [⣷⣯⣟⡿⢿⣻⣽⣾] 1 sub │' && echo true || echo false)"
 
 SL_OFF_BUSY_60=$(printf '%s' '{"session_id":"cs_off_busy","model":{"display_name":"Gemini 4 Hydrogen (Medium)"},"context_window":{"total_input_tokens":1000,"total_output_tokens":100,"used_percentage":32,"current_usage":{"input_tokens":1000,"cache_read_input_tokens":0}},"subagents":[{"status":"running"}],"quota":{"gemini-weekly":{"remaining_fraction":0.81}},"terminal_width":60}' | NO_COLOR=1 "$C_JB/statusline.sh")
-assert_eq "show_cost=false modern w=60 busy shows bare spinner" "true" "$(printf '%s' "$SL_OFF_BUSY_60" | grep -qE '· [⠋⠙⠹⠸⠼⠴⠦⠧] ·' && echo true || echo false)"
+assert_eq "show_cost=false modern w=60 busy shows bare spinner" "true" "$(printf '%s' "$SL_OFF_BUSY_60" | grep -qE '· [⣷⣯⣟⡿⢿⣻⣽⣾] ·' && echo true || echo false)"
 
 SL_OFF_SYNC_0=$(printf '%s' '{"session_id":"cs_sync","model":{"display_name":"Gemini 4 Hydrogen (Medium)"},"context_window":{"total_input_tokens":1000,"total_output_tokens":100,"used_percentage":32,"current_usage":{"input_tokens":1000,"cache_read_input_tokens":0}},"subagents":[],"quota":{"gemini-weekly":{"remaining_fraction":0.81}},"terminal_width":120}' | NO_COLOR=1 "$C_JB/statusline.sh")
-assert_eq "show_cost=false sync lock with 0 sub prints bare spinner" "true" "$(printf '%s' "$SL_OFF_SYNC_0" | grep -qE '│ [⠋⠙⠹⠸⠼⠴⠦⠧] │' && echo true || echo false)"
+assert_eq "show_cost=false sync lock with 0 sub prints bare spinner" "true" "$(printf '%s' "$SL_OFF_SYNC_0" | grep -qE '│ [⣷⣯⣟⡿⢿⣻⣽⣾] │' && echo true || echo false)"
 assert_not_contains "show_cost=false sync lock never prints 0 sub" "0 sub" "$SL_OFF_SYNC_0"
 rmdir "$C_LOGS/.sub_cs_sync.lock" 2>/dev/null || true
 
 "$C_JB/report.sh" set status-sub off >/dev/null
 SL_OFF_NOSUBD=$(printf '%s' '{"session_id":"cs_off_busy","model":{"display_name":"Gemini 4 Hydrogen (Medium)"},"context_window":{"total_input_tokens":1000,"total_output_tokens":100,"used_percentage":32,"current_usage":{"input_tokens":1000,"cache_read_input_tokens":0}},"subagents":[{"status":"running"}],"quota":{"gemini-weekly":{"remaining_fraction":0.81}},"terminal_width":120}' | NO_COLOR=1 "$C_JB/statusline.sh")
-assert_eq "show_cost=false status-sub=off busy shows bare spinner" "true" "$(printf '%s' "$SL_OFF_NOSUBD" | grep -qE '│ [⠋⠙⠹⠸⠼⠴⠦⠧] │' && echo true || echo false)"
+assert_eq "show_cost=false status-sub=off busy shows bare spinner" "true" "$(printf '%s' "$SL_OFF_NOSUBD" | grep -qE '│ [⣷⣯⣟⡿⢿⣻⣽⣾] │' && echo true || echo false)"
 "$C_JB/report.sh" set status-sub on >/dev/null
 
 "$C_JB/report.sh" set theme plain >/dev/null
@@ -3026,6 +3035,366 @@ assert_eq "install.sh preserves existing show_cost=false" "false" "$(jq -r '.sho
 
 export HOME="$HOME_BAK2"
 rm -rf "$COST_DIR"
+
+# 17. Subagent finalization sync, 0-fork settled skip, legacy 2-token TTL, terminal statuses & Path B lock handling
+SETTLE_DIR=$(mktemp -d)
+HOME_BAK3="$HOME"
+export HOME="$SETTLE_DIR"
+bash "$REPO_DIR/install.sh" >/dev/null
+S_JB="$HOME/.gemini/antigravity-cli/jenbach"
+S_LOGS="$S_JB/usage_logs"
+
+MOCK_CNT_DIR=$(mktemp -d)
+MOCK_CNT_FILE="$SETTLE_DIR/py_calls.count"
+: > "$MOCK_CNT_FILE"
+cat << 'SH' > "$MOCK_CNT_DIR/python3"
+#!/usr/bin/env bash
+echo 1 >> "$MOCK_CNT_FILE"
+OUT_FILE=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --out) OUT_FILE="$2"; shift 2 ;;
+    *) shift ;;
+  esac
+done
+if [ "${MOCK_PY_FAIL:-0}" = "1" ]; then
+  exit 1
+fi
+if [ -n "$OUT_FILE" ]; then
+  printf '{"cost_usd":0.123,"records":[{"id":"sub-1","cost_usd":0.123}]}\n' > "$OUT_FILE"
+fi
+exit 0
+SH
+chmod +x "$MOCK_CNT_DIR/python3"
+
+# 17a. Running (settled=0, spinner visible) -> Completed transition (sync settle, final cost immediate, no spinner, settled=1)
+S_SID="settle_001"
+P_RUN=$(jq -nc --arg sid "$S_SID" '{session_id:$sid,model:{display_name:"Gemini 4 Argon (Medium)"},context_window:{total_input_tokens:1000,total_output_tokens:100,used_percentage:5,current_usage:{input_tokens:1000,cache_read_input_tokens:0}},cost:{total_usd:0},subagents:[{id:"sub-1",status:"running"}],terminal_width:120}')
+OUT_RUN=$(MOCK_CNT_FILE="$MOCK_CNT_FILE" PATH="$MOCK_CNT_DIR:$PATH" bash -c 'printf "%s" "$1" | "$2"' _ "$P_RUN" "$S_JB/statusline.sh")
+assert_eq "running tick shows 4-row Braille spinner" "true" "$(printf '%s' "$OUT_RUN" | grep -qE '[⣷⣯⣟⡿⢿⣻⣽⣾]' && echo true || echo false)"
+for _ in $(seq 1 30); do [ -f "$S_LOGS/.sub_${S_SID}.ttl" ] && [ ! -d "$S_LOGS/.sub_${S_SID}.lock" ] && break; sleep 0.05; done
+assert_eq "running tick stamps async ttl ending in 0" "1_0 0" "$(_t=$(cat "$S_LOGS/.sub_${S_SID}.ttl"); echo "${_t#* }")"
+
+P_DONE=$(jq -nc --arg sid "$S_SID" '{session_id:$sid,model:{display_name:"Gemini 4 Argon (Medium)"},context_window:{total_input_tokens:1000,total_output_tokens:100,used_percentage:5,current_usage:{input_tokens:1000,cache_read_input_tokens:0}},cost:{total_usd:0},subagents:[{id:"sub-1",status:"completed"}],terminal_width:120}')
+OUT_DONE=$(MOCK_CNT_FILE="$MOCK_CNT_FILE" PATH="$MOCK_CNT_DIR:$PATH" bash -c 'printf "%s" "$1" | "$2"' _ "$P_DONE" "$S_JB/statusline.sh")
+assert_contains "completion tick shows final subagent cost immediately" "(Sub: \$0.123)" "$OUT_DONE"
+assert_eq "completion tick emits zero Braille spinner" "false" "$(jq -rn --arg s "$OUT_DONE" '$s | test("[⣷⣯⣟⡿⢿⣻⣽⣾]")')"
+assert_eq "completion tick cleans lock" "false" "$([ -d "$S_LOGS/.sub_${S_SID}.lock" ] && echo true || echo false)"
+assert_eq "completion tick stamps settled=1 in ttl" "1_1 1" "$(_t=$(cat "$S_LOGS/.sub_${S_SID}.ttl"); echo "${_t#* }")"
+
+# 17b. Subsequent tick after settlement with expired epoch + same SUB_SIG -> 0 python3 forks and no lock
+printf '1 1_1 1\n' > "$S_LOGS/.sub_${S_SID}.ttl"
+: > "$MOCK_CNT_FILE"
+OUT_SETTLED=$(MOCK_CNT_FILE="$MOCK_CNT_FILE" PATH="$MOCK_CNT_DIR:$PATH" bash -c 'printf "%s" "$1" | "$2"' _ "$P_DONE" "$S_JB/statusline.sh")
+assert_eq "settled tick with expired epoch executes 0 python3 forks" "0" "$(wc -l < "$MOCK_CNT_FILE" | tr -d ' ')"
+assert_eq "settled tick creates no lock" "false" "$([ -d "$S_LOGS/.sub_${S_SID}.lock" ] && echo true || echo false)"
+assert_eq "settled tick emits zero Braille spinner" "false" "$(jq -rn --arg s "$OUT_SETTLED" '$s | test("[⣷⣯⣟⡿⢿⣻⣽⣾]")')"
+
+# 17c. Legacy 2-token .ttl ("1 1_1") settles once to "<ep> 1_1 1"
+printf '1 1_1\n' > "$S_LOGS/.sub_${S_SID}.ttl"
+: > "$MOCK_CNT_FILE"
+OUT_LEGACY=$(MOCK_CNT_FILE="$MOCK_CNT_FILE" PATH="$MOCK_CNT_DIR:$PATH" bash -c 'printf "%s" "$1" | "$2"' _ "$P_DONE" "$S_JB/statusline.sh")
+assert_eq "legacy 2-token ttl triggers 1 settlement sync" "1" "$(wc -l < "$MOCK_CNT_FILE" | tr -d ' ')"
+assert_eq "legacy 2-token ttl upgrades to 3-token settled=1" "1_1 1" "$(_t=$(cat "$S_LOGS/.sub_${S_SID}.ttl"); echo "${_t#* }")"
+
+# 17d. Non-"completed" terminal statuses (failed, cancelled, error, timeout, aborted, "") clear spinner immediately
+for term_st in failed cancelled error timeout aborted ""; do
+  TS_SID="term_${term_st:-empty}"
+  P_TERM=$(jq -nc --arg sid "$TS_SID" --arg st "$term_st" '{session_id:$sid,model:{display_name:"Gemini 4 Argon (Medium)"},context_window:{total_input_tokens:1000,total_output_tokens:100,used_percentage:5,current_usage:{input_tokens:1000,cache_read_input_tokens:0}},cost:{total_usd:0},subagents:[{id:"sub-1",status:$st}],terminal_width:120}')
+  OUT_TERM=$(MOCK_CNT_FILE="$MOCK_CNT_FILE" PATH="$MOCK_CNT_DIR:$PATH" bash -c 'printf "%s" "$1" | "$2"' _ "$P_TERM" "$S_JB/statusline.sh")
+  assert_eq "terminal status '${term_st:-empty}' emits zero spinner" "false" "$(jq -rn --arg s "$OUT_TERM" '$s | test("[⣷⣯⣟⡿⢿⣻⣽⣾]")')"
+  assert_eq "terminal status '${term_st:-empty}' settles SUB_SIG 1_1 1" "1_1 1" "$(_t=$(cat "$S_LOGS/.sub_${TS_SID}.ttl"); echo "${_t#* }")"
+done
+
+# 17e. Final sync failure (mock python3 exiting 1) does NOT stamp settled=1 and cleans lock
+FAIL_SID="settle_fail_001"
+P_FAIL=$(jq -nc --arg sid "$FAIL_SID" '{session_id:$sid,model:{display_name:"Gemini 4 Argon (Medium)"},context_window:{total_input_tokens:1000,total_output_tokens:100,used_percentage:5,current_usage:{input_tokens:1000,cache_read_input_tokens:0}},cost:{total_usd:0},subagents:[{id:"sub-1",status:"completed"}],terminal_width:120}')
+OUT_FAIL=$(MOCK_PY_FAIL=1 MOCK_CNT_FILE="$MOCK_CNT_FILE" PATH="$MOCK_CNT_DIR:$PATH" bash -c 'printf "%s" "$1" | "$2"' _ "$P_FAIL" "$S_JB/statusline.sh")
+assert_eq "failed final sync does not stamp ttl" "false" "$([ -f "$S_LOGS/.sub_${FAIL_SID}.ttl" ] && echo true || echo false)"
+assert_eq "failed final sync cleans lock" "false" "$([ -d "$S_LOGS/.sub_${FAIL_SID}.lock" ] && echo true || echo false)"
+
+# 17f. Path B lock drain (in-flight lock released after 100ms) + stale lock (>30s) recovery + active lock held past drain limit
+DRAIN_SID="settle_drain_001"
+mkdir -p "$S_LOGS/.sub_${DRAIN_SID}.lock"
+date +%s > "$S_LOGS/.sub_${DRAIN_SID}.lock/ts"
+( sleep 0.1; rm -rf "$S_LOGS/.sub_${DRAIN_SID}.lock" ) &
+DRAIN_BG_PID=$!
+P_DRAIN=$(jq -nc --arg sid "$DRAIN_SID" '{session_id:$sid,model:{display_name:"Gemini 4 Argon (Medium)"},context_window:{total_input_tokens:1000,total_output_tokens:100,used_percentage:5,current_usage:{input_tokens:1000,cache_read_input_tokens:0}},cost:{total_usd:0},subagents:[{id:"sub-1",status:"completed"}],terminal_width:120}')
+OUT_DRAIN=$(MOCK_CNT_FILE="$MOCK_CNT_FILE" PATH="$MOCK_CNT_DIR:$PATH" bash -c 'printf "%s" "$1" | "$2"' _ "$P_DRAIN" "$S_JB/statusline.sh")
+wait "$DRAIN_BG_PID" 2>/dev/null || true
+assert_contains "Path B drains in-flight lock and displays final cost" "(Sub: \$0.123)" "$OUT_DRAIN"
+assert_eq "Path B after drain stamps settled=1" "1_1 1" "$(_t=$(cat "$S_LOGS/.sub_${DRAIN_SID}.ttl"); echo "${_t#* }")"
+
+STALE_SID="settle_stale_001"
+mkdir -p "$S_LOGS/.sub_${STALE_SID}.lock"
+echo $(( $(date +%s) - 100 )) > "$S_LOGS/.sub_${STALE_SID}.lock/ts"
+P_STALE=$(jq -nc --arg sid "$STALE_SID" '{session_id:$sid,model:{display_name:"Gemini 4 Argon (Medium)"},context_window:{total_input_tokens:1000,total_output_tokens:100,used_percentage:5,current_usage:{input_tokens:1000,cache_read_input_tokens:0}},cost:{total_usd:0},subagents:[{id:"sub-1",status:"completed"}],terminal_width:120}')
+OUT_STALE=$(MOCK_CNT_FILE="$MOCK_CNT_FILE" PATH="$MOCK_CNT_DIR:$PATH" bash -c 'printf "%s" "$1" | "$2"' _ "$P_STALE" "$S_JB/statusline.sh")
+assert_eq "Path B recovers stale lock and stamps settled=1" "1_1 1" "$(_t=$(cat "$S_LOGS/.sub_${STALE_SID}.ttl"); echo "${_t#* }")"
+
+HELD_SID="settle_held_001"
+mkdir -p "$S_LOGS/.sub_${HELD_SID}.lock"
+date +%s > "$S_LOGS/.sub_${HELD_SID}.lock/ts"
+P_HELD=$(jq -nc --arg sid "$HELD_SID" '{session_id:$sid,model:{display_name:"Gemini 4 Argon (Medium)"},context_window:{total_input_tokens:1000,total_output_tokens:100,used_percentage:5,current_usage:{input_tokens:1000,cache_read_input_tokens:0}},cost:{total_usd:0},subagents:[{id:"sub-1",status:"completed"}],terminal_width:120}')
+OUT_HELD=$(MOCK_CNT_FILE="$MOCK_CNT_FILE" PATH="$MOCK_CNT_DIR:$PATH" bash -c 'printf "%s" "$1" | "$2"' _ "$P_HELD" "$S_JB/statusline.sh")
+assert_eq "Path B returns cleanly without ttl when lock stays held" "false" "$([ -f "$S_LOGS/.sub_${HELD_SID}.ttl" ] && echo true || echo false)"
+rm -rf "$S_LOGS/.sub_${HELD_SID}.lock"
+
+# 17g. Direct call under set -euo pipefail on python3 failure, timeout 2 hung python3, non-GNU timeout else branch, and missing sidecar
+(
+  set -euo pipefail
+  . "$S_JB/lib/auto_update.sh"
+  DIRECT_FAIL_RC=0
+  MOCK_PY_FAIL=1 PATH="$MOCK_CNT_DIR:$PATH" jenbach_maybe_sync_subagents "$S_LOGS" "direct_fail" "$HOME/.gemini/antigravity-cli" "$S_JB/prices.json" "$S_JB/lib" "1_1" "2026-11-22 12:00" "false" || DIRECT_FAIL_RC=$?
+  [ "$DIRECT_FAIL_RC" -eq 0 ] || exit 1
+  [ ! -f "$S_LOGS/.sub_direct_fail.ttl" ] || exit 1
+  [ ! -d "$S_LOGS/.sub_direct_fail.lock" ] || exit 1
+)
+assert_eq "direct Path B under set -euo pipefail survives python3 failure" "0" "$?"
+
+MOCK_HANG_DIR=$(mktemp -d)
+cat << 'SH' > "$MOCK_HANG_DIR/python3"
+#!/usr/bin/env bash
+sleep 4
+SH
+chmod +x "$MOCK_HANG_DIR/python3"
+T_TO_START=$(date +%s)
+P_TO=$(jq -nc '{session_id:"to_001",model:{display_name:"Gemini 4 Argon (Medium)"},context_window:{total_input_tokens:1000,total_output_tokens:100,used_percentage:5,current_usage:{input_tokens:1000,cache_read_input_tokens:0}},cost:{total_usd:0},subagents:[{id:"sub-1",status:"completed"}],terminal_width:120}')
+PATH="$MOCK_HANG_DIR:$PATH" bash -c 'printf "%s" "$1" | "$2"' _ "$P_TO" "$S_JB/statusline.sh" >/dev/null
+T_TO_END=$(date +%s)
+assert_eq "Path B timeout 2 bounds hung python3 <= 4s" "true" "$([ $((T_TO_END - T_TO_START)) -le 4 ] && echo true || echo false)"
+assert_eq "Path B timeout 2 does not stamp settled ttl" "false" "$([ -f "$S_LOGS/.sub_to_001.ttl" ] && echo true || echo false)"
+assert_eq "Path B timeout 2 cleans lock" "false" "$([ -d "$S_LOGS/.sub_to_001.lock" ] && echo true || echo false)"
+rm -rf "$MOCK_HANG_DIR"
+
+MOCK_NOGNU_DIR=$(mktemp -d)
+cat << 'SH' > "$MOCK_NOGNU_DIR/timeout"
+#!/usr/bin/env bash
+exit 1
+SH
+chmod +x "$MOCK_NOGNU_DIR/timeout"
+P_NOGNU=$(jq -nc '{session_id:"nognu_001",model:{display_name:"Gemini 4 Argon (Medium)"},context_window:{total_input_tokens:1000,total_output_tokens:100,used_percentage:5,current_usage:{input_tokens:1000,cache_read_input_tokens:0}},cost:{total_usd:0},subagents:[{id:"sub-1",status:"completed"}],terminal_width:120}')
+OUT_NOGNU=$(MOCK_CNT_FILE="$MOCK_CNT_FILE" PATH="$MOCK_NOGNU_DIR:$MOCK_CNT_DIR:$PATH" bash -c 'printf "%s" "$1" | "$2"' _ "$P_NOGNU" "$S_JB/statusline.sh")
+assert_contains "Path B non-GNU timeout fallback runs python3 and shows cost" "(Sub: \$0.123)" "$OUT_NOGNU"
+assert_eq "Path B non-GNU timeout fallback stamps settled=1" "1_1 1" "$(_t=$(cat "$S_LOGS/.sub_nognu_001.ttl"); echo "${_t#* }")"
+rm -rf "$MOCK_NOGNU_DIR"
+
+MOCK_NOOUT_DIR=$(mktemp -d)
+cat << 'SH' > "$MOCK_NOOUT_DIR/python3"
+#!/usr/bin/env bash
+exit 0
+SH
+chmod +x "$MOCK_NOOUT_DIR/python3"
+P_NOOUT=$(jq -nc '{session_id:"noout_001",model:{display_name:"Gemini 4 Argon (Medium)"},context_window:{total_input_tokens:1000,total_output_tokens:100,used_percentage:5,current_usage:{input_tokens:1000,cache_read_input_tokens:0}},cost:{total_usd:0},subagents:[{id:"sub-1",status:"completed"}],terminal_width:120}')
+PATH="$MOCK_NOOUT_DIR:$PATH" bash -c 'printf "%s" "$1" | "$2"' _ "$P_NOOUT" "$S_JB/statusline.sh" >/dev/null
+assert_eq "Path B without readable sidecar does not stamp ttl" "false" "$([ -f "$S_LOGS/.sub_noout_001.ttl" ] && echo true || echo false)"
+rm -rf "$MOCK_NOOUT_DIR"
+
+# 17h. Path B lock without ts (fresh + stale stat mtime), corrupt non-numeric ts, and sleep 0.05 failure fallback
+NO_TS_STALE="nots_stale_001"
+mkdir -p "$S_LOGS/.sub_${NO_TS_STALE}.lock"
+touch -d "2020-01-01 00:00:00" "$S_LOGS/.sub_${NO_TS_STALE}.lock"
+P_NOTS_STALE=$(jq -nc --arg sid "$NO_TS_STALE" '{session_id:$sid,model:{display_name:"Gemini 4 Argon (Medium)"},context_window:{total_input_tokens:1000,total_output_tokens:100,used_percentage:5,current_usage:{input_tokens:1000,cache_read_input_tokens:0}},cost:{total_usd:0},subagents:[{id:"sub-1",status:"completed"}],terminal_width:120}')
+MOCK_CNT_FILE="$MOCK_CNT_FILE" PATH="$MOCK_CNT_DIR:$PATH" bash -c 'printf "%s" "$1" | "$2"' _ "$P_NOTS_STALE" "$S_JB/statusline.sh" >/dev/null
+assert_eq "Path B recovers lock without ts via stale mtime" "1_1 1" "$(_t=$(cat "$S_LOGS/.sub_${NO_TS_STALE}.ttl"); echo "${_t#* }")"
+
+CORRUPT_TS="corrupt_ts_001"
+mkdir -p "$S_LOGS/.sub_${CORRUPT_TS}.lock"
+printf 'notanumber\n' > "$S_LOGS/.sub_${CORRUPT_TS}.lock/ts"
+P_CORRUPT=$(jq -nc --arg sid "$CORRUPT_TS" '{session_id:$sid,model:{display_name:"Gemini 4 Argon (Medium)"},context_window:{total_input_tokens:1000,total_output_tokens:100,used_percentage:5,current_usage:{input_tokens:1000,cache_read_input_tokens:0}},cost:{total_usd:0},subagents:[{id:"sub-1",status:"completed"}],terminal_width:120}')
+MOCK_CNT_FILE="$MOCK_CNT_FILE" PATH="$MOCK_CNT_DIR:$PATH" bash -c 'printf "%s" "$1" | "$2"' _ "$P_CORRUPT" "$S_JB/statusline.sh" >/dev/null
+assert_eq "Path B recovers lock with corrupt non-numeric ts" "1_1 1" "$(_t=$(cat "$S_LOGS/.sub_${CORRUPT_TS}.ttl"); echo "${_t#* }")"
+
+NO_TS_FRESH="nots_fresh_001"
+mkdir -p "$S_LOGS/.sub_${NO_TS_FRESH}.lock"
+MOCK_SLEEP_DIR=$(mktemp -d)
+cat << 'SH' > "$MOCK_SLEEP_DIR/sleep"
+#!/usr/bin/env bash
+if [ "$1" = "0.05" ]; then exit 1; fi
+exit 0
+SH
+chmod +x "$MOCK_SLEEP_DIR/sleep"
+(
+  . "$S_JB/lib/auto_update.sh"
+  PATH="$MOCK_SLEEP_DIR:$MOCK_CNT_DIR:$PATH" jenbach_maybe_sync_subagents "$S_LOGS" "$NO_TS_FRESH" "$HOME/.gemini/antigravity-cli" "$S_JB/prices.json" "$S_JB/lib" "1_1" "2026-11-22 12:00" "false"
+)
+assert_eq "Path B sleep 0.05 fallback breaks cleanly on fresh lock without ts" "false" "$([ -f "$S_LOGS/.sub_${NO_TS_FRESH}.ttl" ] && echo true || echo false)"
+rm -rf "$S_LOGS/.sub_${NO_TS_FRESH}.lock" "$MOCK_SLEEP_DIR"
+
+# 17i. settled=1 + unexpired epoch re-triggers sync when SUB_SIG changes
+SIGCHG_SID="sigchg_001"
+printf '9999999999 1_1 1\n' > "$S_LOGS/.sub_${SIGCHG_SID}.ttl"
+printf '{"cost_usd":0.050,"records":[]}\n' > "$S_LOGS/.sub_${SIGCHG_SID}.json"
+: > "$MOCK_CNT_FILE"
+P_SIGCHG=$(jq -nc --arg sid "$SIGCHG_SID" '{session_id:$sid,model:{display_name:"Gemini 4 Argon (Medium)"},context_window:{total_input_tokens:1000,total_output_tokens:100,used_percentage:5,current_usage:{input_tokens:1000,cache_read_input_tokens:0}},cost:{total_usd:0},subagents:[{id:"sub-1",status:"completed"},{id:"sub-2",status:"completed"}],terminal_width:120}')
+MOCK_CNT_FILE="$MOCK_CNT_FILE" PATH="$MOCK_CNT_DIR:$PATH" bash -c 'printf "%s" "$1" | "$2"' _ "$P_SIGCHG" "$S_JB/statusline.sh" >/dev/null
+assert_eq "settled=1 re-triggers sync when SUB_SIG changes to 2_2" "1" "$(wc -l < "$MOCK_CNT_FILE" | tr -d ' ')"
+assert_eq "changed SUB_SIG updates ttl to 2_2 1" "2_2 1" "$(_t=$(cat "$S_LOGS/.sub_${SIGCHG_SID}.ttl"); echo "${_t#* }")"
+
+# 17j. Mixed-status .subagents, remaining terminal tokens (done/finished/canceled/timed_out/stopped), uppercase, missing .status, and [null]
+P_MIXED=$(jq -nc '{session_id:"mixed_001",model:{display_name:"Gemini 4 Argon (Medium)"},context_window:{total_input_tokens:1000,total_output_tokens:100,used_percentage:5,current_usage:{input_tokens:1000,cache_read_input_tokens:0}},cost:{total_usd:0},subagents:[{id:"s1",status:"completed"},{id:"s2",status:"running"}],terminal_width:120}')
+OUT_MIXED=$(MOCK_CNT_FILE="$MOCK_CNT_FILE" PATH="$MOCK_CNT_DIR:$PATH" bash -c 'printf "%s" "$1" | "$2"' _ "$P_MIXED" "$S_JB/statusline.sh")
+assert_eq "mixed completed+running keeps spinner on" "true" "$(printf '%s' "$OUT_MIXED" | grep -qE '[⣷⣯⣟⡿⢿⣻⣽⣾]' && echo true || echo false)"
+for _ in $(seq 1 30); do [ -f "$S_LOGS/.sub_mixed_001.ttl" ] && [ ! -d "$S_LOGS/.sub_mixed_001.lock" ] && break; sleep 0.05; done
+assert_eq "mixed completed+running stamps 2_1 0" "2_1 0" "$(_t=$(cat "$S_LOGS/.sub_mixed_001.ttl"); echo "${_t#* }")"
+
+for term_st2 in done finished canceled timed_out stopped COMPLETED; do
+  TS2_SID="term2_${term_st2}"
+  P_TERM2=$(jq -nc --arg sid "$TS2_SID" --arg st "$term_st2" '{session_id:$sid,model:{display_name:"Gemini 4 Argon (Medium)"},context_window:{total_input_tokens:1000,total_output_tokens:100,used_percentage:5,current_usage:{input_tokens:1000,cache_read_input_tokens:0}},cost:{total_usd:0},subagents:[{id:"s1",status:$st}],terminal_width:120}')
+  OUT_TERM2=$(MOCK_CNT_FILE="$MOCK_CNT_FILE" PATH="$MOCK_CNT_DIR:$PATH" bash -c 'printf "%s" "$1" | "$2"' _ "$P_TERM2" "$S_JB/statusline.sh")
+  assert_eq "terminal status '$term_st2' emits zero spinner" "false" "$(jq -rn --arg s "$OUT_TERM2" '$s | test("[⣷⣯⣟⡿⢿⣻⣽⣾]")')"
+  assert_eq "terminal status '$term_st2' settles 1_1 1" "1_1 1" "$(_t=$(cat "$S_LOGS/.sub_${TS2_SID}.ttl"); echo "${_t#* }")"
+done
+
+P_NO_STATUS=$(jq -nc '{session_id:"nost_001",model:{display_name:"Gemini 4 Argon (Medium)"},context_window:{total_input_tokens:1000,total_output_tokens:100,used_percentage:5,current_usage:{input_tokens:1000,cache_read_input_tokens:0}},cost:{total_usd:0},subagents:[{id:"s1"}],terminal_width:120}')
+OUT_NO_STATUS=$(MOCK_CNT_FILE="$MOCK_CNT_FILE" PATH="$MOCK_CNT_DIR:$PATH" bash -c 'printf "%s" "$1" | "$2"' _ "$P_NO_STATUS" "$S_JB/statusline.sh")
+assert_eq "missing .status key emits zero spinner" "false" "$(jq -rn --arg s "$OUT_NO_STATUS" '$s | test("[⣷⣯⣟⡿⢿⣻⣽⣾]")')"
+
+P_NULL_ARR=$(jq -nc '{session_id:"nullarr_001",model:{display_name:"Gemini 4 Argon (Medium)"},context_window:{total_input_tokens:1000,total_output_tokens:100,used_percentage:5,current_usage:{input_tokens:1000,cache_read_input_tokens:0}},cost:{total_usd:0},subagents:[null],terminal_width:120}')
+OUT_NULL_ARR=$(MOCK_CNT_FILE="$MOCK_CNT_FILE" PATH="$MOCK_CNT_DIR:$PATH" bash -c 'printf "%s" "$1" | "$2"' _ "$P_NULL_ARR" "$S_JB/statusline.sh")
+assert_eq "subagents=[null] emits zero spinner" "false" "$(jq -rn --arg s "$OUT_NULL_ARR" '$s | test("[⣷⣯⣟⡿⢿⣻⣽⣾]")')"
+
+# 17k. Unexpired settled=0 + matching SUB_SIG in Path B, corrupt next_ep, non-GNU timeout failure, leading-zero ts, and .reap contention
+UNEXP_SID="unexp_001"
+printf '9999999999 1_1 0\n' > "$S_LOGS/.sub_${UNEXP_SID}.ttl"
+printf '{"cost_usd":0.010,"records":[]}\n' > "$S_LOGS/.sub_${UNEXP_SID}.json"
+: > "$MOCK_CNT_FILE"
+P_UNEXP=$(jq -nc --arg sid "$UNEXP_SID" '{session_id:$sid,model:{display_name:"Gemini 4 Argon (Medium)"},context_window:{total_input_tokens:1000,total_output_tokens:100,used_percentage:5,current_usage:{input_tokens:1000,cache_read_input_tokens:0}},cost:{total_usd:0},subagents:[{id:"s1",status:"completed"}],terminal_width:120}')
+MOCK_CNT_FILE="$MOCK_CNT_FILE" PATH="$MOCK_CNT_DIR:$PATH" bash -c 'printf "%s" "$1" | "$2"' _ "$P_UNEXP" "$S_JB/statusline.sh" >/dev/null
+assert_eq "unexpired settled=0 triggers Path B sync" "1" "$(wc -l < "$MOCK_CNT_FILE" | tr -d ' ')"
+assert_eq "unexpired settled=0 upgrades to settled=1" "1_1 1" "$(_t=$(cat "$S_LOGS/.sub_${UNEXP_SID}.ttl"); echo "${_t#* }")"
+
+BADEP_SID="badep_001"
+printf 'badep 1_1 1\n' > "$S_LOGS/.sub_${BADEP_SID}.ttl"
+printf '{"cost_usd":0.010,"records":[]}\n' > "$S_LOGS/.sub_${BADEP_SID}.json"
+: > "$MOCK_CNT_FILE"
+P_BADEP=$(jq -nc --arg sid "$BADEP_SID" '{session_id:$sid,model:{display_name:"Gemini 4 Argon (Medium)"},context_window:{total_input_tokens:1000,total_output_tokens:100,used_percentage:5,current_usage:{input_tokens:1000,cache_read_input_tokens:0}},cost:{total_usd:0},subagents:[{id:"s1",status:"completed"}],terminal_width:120}')
+MOCK_CNT_FILE="$MOCK_CNT_FILE" PATH="$MOCK_CNT_DIR:$PATH" bash -c 'printf "%s" "$1" | "$2"' _ "$P_BADEP" "$S_JB/statusline.sh" >/dev/null
+assert_eq "corrupt next_ep in ttl triggers sync" "1" "$(wc -l < "$MOCK_CNT_FILE" | tr -d ' ')"
+assert_eq "corrupt next_ep in ttl repairs to settled=1" "1_1 1" "$(_t=$(cat "$S_LOGS/.sub_${BADEP_SID}.ttl"); echo "${_t#* }")"
+
+MOCK_NOGNU_FAIL_DIR=$(mktemp -d)
+cat << 'SH' > "$MOCK_NOGNU_FAIL_DIR/timeout"
+#!/usr/bin/env bash
+exit 1
+SH
+chmod +x "$MOCK_NOGNU_FAIL_DIR/timeout"
+(
+  set -euo pipefail
+  . "$S_JB/lib/auto_update.sh"
+  MOCK_PY_FAIL=1 PATH="$MOCK_NOGNU_FAIL_DIR:$MOCK_CNT_DIR:$PATH" jenbach_maybe_sync_subagents "$S_LOGS" "nognufail_001" "$HOME/.gemini/antigravity-cli" "$S_JB/prices.json" "$S_JB/lib" "1_1" "2026-11-22 12:00" "false"
+)
+assert_eq "non-GNU timeout else branch failure exits 0 under set -euo pipefail" "0" "$?"
+assert_eq "non-GNU timeout else branch failure does not stamp ttl" "false" "$([ -f "$S_LOGS/.sub_nognufail_001.ttl" ] && echo true || echo false)"
+rm -rf "$MOCK_NOGNU_FAIL_DIR"
+
+LEADZERO_SID="leadzero_001"
+mkdir -p "$S_LOGS/.sub_${LEADZERO_SID}.lock"
+printf '08\n' > "$S_LOGS/.sub_${LEADZERO_SID}.lock/ts"
+(
+  set -euo pipefail
+  . "$S_JB/lib/auto_update.sh"
+  PATH="$MOCK_CNT_DIR:$PATH" jenbach_maybe_sync_subagents "$S_LOGS" "$LEADZERO_SID" "$HOME/.gemini/antigravity-cli" "$S_JB/prices.json" "$S_JB/lib" "1_1" "2026-11-22 12:00" "false"
+)
+assert_eq "leading-zero ts 08 does not crash under set -euo pipefail" "0" "$?"
+assert_eq "leading-zero ts 08 reaped and settled=1" "1_1 1" "$(_t=$(cat "$S_LOGS/.sub_${LEADZERO_SID}.ttl"); echo "${_t#* }")"
+
+REAP_CONT_SID="reapcont_001"
+mkdir -p "$S_LOGS/.sub_${REAP_CONT_SID}.lock" "$S_LOGS/.sub_${REAP_CONT_SID}.lock.reap"
+printf '1\n' > "$S_LOGS/.sub_${REAP_CONT_SID}.lock/ts"
+REAP_RC=0
+(
+  . "$S_JB/lib/auto_update.sh"
+  _jenbach_reap_stale_sub_lock "$S_LOGS/.sub_${REAP_CONT_SID}.lock" "$(date +%s)"
+) || REAP_RC=$?
+assert_eq "reap contention returns 1 without deleting lock" "true" "$([ "$REAP_RC" -eq 1 ] && [ -d "$S_LOGS/.sub_${REAP_CONT_SID}.lock" ] && echo true || echo false)"
+rm -rf "$S_LOGS/.sub_${REAP_CONT_SID}.lock" "$S_LOGS/.sub_${REAP_CONT_SID}.lock.reap"
+
+# 17l. Path A bg error/no-out/owner-mismatch, Path B owner-mismatch, stale .reap recovery, and mv-fail reap
+PA_FAIL_SID="pafail_001"
+mkdir -p "$S_LOGS/.sub_${PA_FAIL_SID}.lock"
+printf 'tok1\n' > "$S_LOGS/.sub_${PA_FAIL_SID}.lock/owner"
+(
+  set -euo pipefail
+  . "$S_JB/lib/auto_update.sh"
+  MOCK_PY_FAIL=1 PATH="$MOCK_CNT_DIR:$PATH" _jenbach_sync_subagents_bg "$S_LOGS" "$PA_FAIL_SID" "$HOME/.gemini/antigravity-cli" "$S_JB/prices.json" "$S_JB/lib" "1_0" "2026-11-22 12:00" "$S_LOGS/.sub_${PA_FAIL_SID}.lock" "tok1"
+)
+assert_eq "Path A bg failure leaves no sidecar or ttl or lock" "true" "$([ ! -f "$S_LOGS/.sub_${PA_FAIL_SID}.json" ] && [ ! -f "$S_LOGS/.sub_${PA_FAIL_SID}.ttl" ] && [ ! -d "$S_LOGS/.sub_${PA_FAIL_SID}.lock" ] && echo true || echo false)"
+
+PA_NOOUT_DIR=$(mktemp -d)
+cat << 'SH' > "$PA_NOOUT_DIR/python3"
+#!/usr/bin/env bash
+exit 0
+SH
+chmod +x "$PA_NOOUT_DIR/python3"
+PA_NOOUT_SID="panoout_001"
+mkdir -p "$S_LOGS/.sub_${PA_NOOUT_SID}.lock"
+printf 'tok2\n' > "$S_LOGS/.sub_${PA_NOOUT_SID}.lock/owner"
+(
+  set -euo pipefail
+  . "$S_JB/lib/auto_update.sh"
+  PATH="$PA_NOOUT_DIR:$PATH" _jenbach_sync_subagents_bg "$S_LOGS" "$PA_NOOUT_SID" "$HOME/.gemini/antigravity-cli" "$S_JB/prices.json" "$S_JB/lib" "1_0" "2026-11-22 12:00" "$S_LOGS/.sub_${PA_NOOUT_SID}.lock" "tok2"
+)
+assert_eq "Path A bg no-out leaves no ttl and cleans lock" "true" "$([ ! -f "$S_LOGS/.sub_${PA_NOOUT_SID}.ttl" ] && [ ! -d "$S_LOGS/.sub_${PA_NOOUT_SID}.lock" ] && echo true || echo false)"
+rm -rf "$PA_NOOUT_DIR"
+
+PA_OWN_SID="paown_001"
+mkdir -p "$S_LOGS/.sub_${PA_OWN_SID}.lock"
+printf 'new_owner\n' > "$S_LOGS/.sub_${PA_OWN_SID}.lock/owner"
+printf '{"cost_usd":0.999}\n' > "$S_LOGS/.sub_${PA_OWN_SID}.json"
+(
+  set -euo pipefail
+  . "$S_JB/lib/auto_update.sh"
+  MOCK_CNT_FILE="$MOCK_CNT_FILE" PATH="$MOCK_CNT_DIR:$PATH" _jenbach_sync_subagents_bg "$S_LOGS" "$PA_OWN_SID" "$HOME/.gemini/antigravity-cli" "$S_JB/prices.json" "$S_JB/lib" "1_0" "2026-11-22 12:00" "$S_LOGS/.sub_${PA_OWN_SID}.lock" "stale_tok"
+)
+assert_eq "Path A bg owner mismatch preserves newer sidecar and lock" "true" "$(grep -q '0.999' "$S_LOGS/.sub_${PA_OWN_SID}.json" && [ -d "$S_LOGS/.sub_${PA_OWN_SID}.lock" ] && [ ! -f "$S_LOGS/.sub_${PA_OWN_SID}.ttl" ] && echo true || echo false)"
+rm -rf "$S_LOGS/.sub_${PA_OWN_SID}.lock"
+
+PB_OWN_DIR=$(mktemp -d)
+cat << 'SH' > "$PB_OWN_DIR/python3"
+#!/usr/bin/env bash
+OUT_FILE=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --out) OUT_FILE="$2"; shift 2 ;;
+    *) shift ;;
+  esac
+done
+[ -n "$OUT_FILE" ] && printf '{"cost_usd":0.111,"records":[]}\n' > "$OUT_FILE"
+printf 'hijacked_owner\n' > "${OUT_FILE%.json.tmp.*}.lock/owner"
+exit 0
+SH
+chmod +x "$PB_OWN_DIR/python3"
+PB_OWN_SID="pbown_001"
+printf '{"cost_usd":0.888}\n' > "$S_LOGS/.sub_${PB_OWN_SID}.json"
+(
+  set -euo pipefail
+  . "$S_JB/lib/auto_update.sh"
+  PATH="$PB_OWN_DIR:$PATH" jenbach_maybe_sync_subagents "$S_LOGS" "$PB_OWN_SID" "$HOME/.gemini/antigravity-cli" "$S_JB/prices.json" "$S_JB/lib" "1_1" "2026-11-22 12:00" "false"
+)
+assert_eq "Path B owner mismatch preserves newer sidecar, lock, and skips ttl" "true" "$(grep -q '0.888' "$S_LOGS/.sub_${PB_OWN_SID}.json" && [ -d "$S_LOGS/.sub_${PB_OWN_SID}.lock" ] && [ ! -f "$S_LOGS/.sub_${PB_OWN_SID}.ttl" ] && echo true || echo false)"
+rm -rf "$S_LOGS/.sub_${PB_OWN_SID}.lock" "$PB_OWN_DIR"
+
+REAP_STALE_DIR_SID="reapstale_001"
+mkdir -p "$S_LOGS/.sub_${REAP_STALE_DIR_SID}.lock" "$S_LOGS/.sub_${REAP_STALE_DIR_SID}.lock.reap"
+printf '1\n' > "$S_LOGS/.sub_${REAP_STALE_DIR_SID}.lock/ts"
+touch -d "2020-01-01 00:00:00" "$S_LOGS/.sub_${REAP_STALE_DIR_SID}.lock.reap"
+(
+  . "$S_JB/lib/auto_update.sh"
+  _jenbach_reap_stale_sub_lock "$S_LOGS/.sub_${REAP_STALE_DIR_SID}.lock" "$(date +%s)"
+)
+assert_eq "stale .reap dir (>5s) is recovered and reaps stale lock" "true" "$([ "$?" -eq 0 ] && [ ! -d "$S_LOGS/.sub_${REAP_STALE_DIR_SID}.lock" ] && [ ! -d "$S_LOGS/.sub_${REAP_STALE_DIR_SID}.lock.reap" ] && echo true || echo false)"
+
+MV_FAIL_SID="mvfail_001"
+MV_FAIL_RC=0
+(
+  . "$S_JB/lib/auto_update.sh"
+  _jenbach_reap_stale_sub_lock "$S_LOGS/.sub_${MV_FAIL_SID}.lock" "$(date +%s)"
+) || MV_FAIL_RC=$?
+assert_eq "reap mv failure on missing lock returns 1" "1" "$MV_FAIL_RC"
+
+export HOME="$HOME_BAK3"
+rm -rf "$SETTLE_DIR" "$MOCK_CNT_DIR"
 
 echo "Tests finished: $PASS passed, $FAIL failed."
 [ "$FAIL" -eq 0 ]

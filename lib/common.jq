@@ -20,7 +20,7 @@ def fmt_sub_cell($x):
   else fmt_usd3($v) end;
 
 def subagent_spinner($frame; $plain):
-  (if $plain then ["|","/","-","\\","|","/","-","\\"] else ["⠋","⠙","⠹","⠸","⠼","⠴","⠦","⠧"] end) as $frames |
+  (if $plain then ["|","/","-","\\","|","/","-","\\"] else ["⣷","⣯","⣟","⡿","⢿","⣻","⣽","⣾"] end) as $frames |
   ((($frame // 0) | floor | if . < 0 then -(. ) else . end) % 8) as $idx |
   $frames[$idx];
 

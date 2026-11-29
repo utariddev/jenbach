@@ -15,11 +15,16 @@ printf -v NOW '%(%Y-%m-%d %H:%M)T' -1 2>/dev/null || true
 [[ "$NOW" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}\ [0-9]{2}:[0-9]{2}$ ]] || NOW=$(date +"%Y-%m-%d %H:%M")
 
 META=$(printf '%s' "$INPUT" | jq -r '
+  def is_sub_terminal:
+    ((.status // "") | tostring | ascii_downcase) as $st |
+    ($st == "" or $st == "completed" or $st == "done" or $st == "finished" or
+     $st == "failed" or $st == "error" or $st == "cancelled" or $st == "canceled" or
+     $st == "timeout" or $st == "timed_out" or $st == "stopped" or $st == "aborted");
   (((.session_id // .conversation_id // "none") | tostring | gsub("[^A-Za-z0-9_-]"; "_")) | if . == "" then "none" else . end),
   (if (.subagents | type) == "array" and (.subagents | length) > 0 then
-     "\(.subagents | length)_\([.subagents[]? | select((type == "object") and ((.status // "") == "completed"))] | length)"
+     "\(.subagents | length)_\([.subagents[]? | select((type == "object") and is_sub_terminal)] | length)"
    else "0_0" end),
-  (if (.subagents | type) == "array" and ([.subagents[]? | select((type == "object") and ((.status // "") != "completed"))] | length) > 0 then "true" else "false" end),
+  (if (.subagents | type) == "array" and ([.subagents[]? | select((type == "object") and (is_sub_terminal | not))] | length) > 0 then "true" else "false" end),
   ((.transcript_path // "") | tostring | gsub("[\r\n]+"; ""))
 ' 2>/dev/null || true)
 {
@@ -48,7 +53,7 @@ CFG_RAW=""; [ -r "$CFG_FILE" ] && CFG_RAW=$(< "$CFG_FILE")
 if [ -r "$LIB_DIR/auto_update.sh" ]; then
   . "$LIB_DIR/auto_update.sh"
   jenbach_maybe_update_prices "$JB_DIR" "$CFG_FILE" "$PRICES_FILE" "$CFG_RAW"
-  jenbach_maybe_sync_subagents "$LOG_DIR" "$SID" "$AGY_DIR" "$PRICES_FILE" "$LIB_DIR" "$SUB_SIG" "$NOW"
+  jenbach_maybe_sync_subagents "$LOG_DIR" "$SID" "$AGY_DIR" "$PRICES_FILE" "$LIB_DIR" "$SUB_SIG" "$NOW" "$SUB_RUNNING"
 fi
 if [ -r "$LIB_DIR/app_update.sh" ]; then
   . "$LIB_DIR/app_update.sh"

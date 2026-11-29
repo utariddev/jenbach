@@ -178,25 +178,71 @@ _jenbach_sync_subagents_bg() {
   _jb_sub_lock_dir="$8"
   _jb_sub_lock_token="$9"
 
-  trap 'if [ -r "${_jb_sub_lock_dir}/owner" ] && [ "$(< "${_jb_sub_lock_dir}/owner")" = "$_jb_sub_lock_token" ]; then rm -rf "$_jb_sub_lock_dir" 2>/dev/null || true; fi' EXIT
+  local _jb_uid="${BASHPID:-$$}_${RANDOM:-0}"
+  _jb_sidecar_tmp="${_jb_log_dir}/.sub_${_jb_sid}.json.tmp.${_jb_uid}"
+  trap '_jb_cur_owner=""; _jb_cur_owner=$(< "${_jb_sub_lock_dir}/owner") 2>/dev/null || true; if [ "$_jb_cur_owner" = "$_jb_sub_lock_token" ]; then rm -rf "$_jb_sub_lock_dir" 2>/dev/null || true; fi; rm -f "$_jb_sidecar_tmp" 2>/dev/null || true' EXIT
 
-  python3 "${_jb_lib_dir}/subagent_sync.py" \
+  local _jb_sync_ok=0
+  if python3 "${_jb_lib_dir}/subagent_sync.py" \
     --sid "$_jb_sid" \
     --brain-dir "${_jb_agy_dir}/brain" \
     --conv-dir "${_jb_agy_dir}/conversations" \
     --prices "$_jb_prices_file" \
-    --out "${_jb_log_dir}/.sub_${_jb_sid}.json" \
-    --now "$_jb_now_str" >/dev/null 2>&1 || true
-
-  local _jb_done_now=""
-  printf -v _jb_done_now '%(%s)T' -1 2>/dev/null || true
-  if [[ ! "$_jb_done_now" =~ ^[0-9]+$ ]]; then
-    _jb_done_now=$(date +%s 2>/dev/null || echo 0)
+    --out "$_jb_sidecar_tmp" \
+    --now "$_jb_now_str" >/dev/null 2>&1; then
+    _jb_sync_ok=1
   fi
-  local _jb_ttl_tmp="${_jb_log_dir}/.sub_${_jb_sid}.ttl.tmp.$$"
-  printf '%s %s\n' "$((_jb_done_now + 3))" "$_jb_sub_sig" > "$_jb_ttl_tmp" 2>/dev/null && mv -f "$_jb_ttl_tmp" "${_jb_log_dir}/.sub_${_jb_sid}.ttl" 2>/dev/null || rm -f "$_jb_ttl_tmp" 2>/dev/null || true
+
+  local _jb_cur_owner=""
+  _jb_cur_owner=$(< "${_jb_sub_lock_dir}/owner") 2>/dev/null || true
+  if [ "$_jb_sync_ok" -eq 1 ] && [ "$_jb_cur_owner" = "$_jb_sub_lock_token" ] && [ -r "$_jb_sidecar_tmp" ]; then
+    mv -f "$_jb_sidecar_tmp" "${_jb_log_dir}/.sub_${_jb_sid}.json" 2>/dev/null || rm -f "$_jb_sidecar_tmp" 2>/dev/null || true
+    local _jb_done_now=""
+    printf -v _jb_done_now '%(%s)T' -1 2>/dev/null || true
+    if [[ ! "$_jb_done_now" =~ ^[0-9]+$ ]]; then
+      _jb_done_now=$(date +%s 2>/dev/null || echo 0)
+    fi
+    local _jb_ttl_tmp="${_jb_log_dir}/.sub_${_jb_sid}.ttl.tmp.${_jb_uid}"
+    printf '%s %s 0\n' "$((_jb_done_now + 3))" "$_jb_sub_sig" > "$_jb_ttl_tmp" 2>/dev/null && mv -f "$_jb_ttl_tmp" "${_jb_log_dir}/.sub_${_jb_sid}.ttl" 2>/dev/null || rm -f "$_jb_ttl_tmp" 2>/dev/null || true
+  else
+    rm -f "$_jb_sidecar_tmp" 2>/dev/null || true
+  fi
 
   return 0
+}
+
+_jenbach_reap_stale_sub_lock() {
+  local _jb_lock_dir="$1"
+  local _jb_now="$2"
+  local _jb_reap_dir="${_jb_lock_dir}.reap"
+  if ! mkdir "$_jb_reap_dir" 2>/dev/null; then
+    local _jb_reap_ts=""
+    _jb_reap_ts=$(stat -c %Y "$_jb_reap_dir" 2>/dev/null || stat -f %m "$_jb_reap_dir" 2>/dev/null || echo "$_jb_now")
+    if [[ ! "$_jb_reap_ts" =~ ^[0-9]+$ ]] || [ $((10#$_jb_now - 10#$_jb_reap_ts)) -gt 5 ]; then
+      rm -rf "$_jb_reap_dir" 2>/dev/null || true
+      mkdir "$_jb_reap_dir" 2>/dev/null || return 1
+    else
+      return 1
+    fi
+  fi
+
+  local _jb_lock_ts=""
+  if [ -s "${_jb_lock_dir}/ts" ]; then
+    _jb_lock_ts=$(< "${_jb_lock_dir}/ts") 2>/dev/null || true
+  fi
+  if [ -z "$_jb_lock_ts" ]; then
+    _jb_lock_ts=$(stat -c %Y "$_jb_lock_dir" 2>/dev/null || stat -f %m "$_jb_lock_dir" 2>/dev/null || echo "$_jb_now")
+  fi
+  local _jb_reaped=1
+  if [[ ! "$_jb_lock_ts" =~ ^[0-9]+$ ]] || [ $((10#$_jb_now - 10#$_jb_lock_ts)) -gt 30 ]; then
+    local _jb_stale_tmp="${_jb_lock_dir}.stale.${BASHPID:-$$}"
+    if mv "$_jb_lock_dir" "$_jb_stale_tmp" 2>/dev/null; then
+      rm -rf "$_jb_stale_tmp" 2>/dev/null || true
+      _jb_reaped=0
+    fi
+  fi
+  rmdir "$_jb_reap_dir" 2>/dev/null || true
+  return "$_jb_reaped"
 }
 
 jenbach_maybe_sync_subagents() {
@@ -207,6 +253,7 @@ jenbach_maybe_sync_subagents() {
   local _jb_lib_dir="$5"
   local _jb_sub_sig="$6"
   local _jb_now_str="${7:-}"
+  local _jb_sub_running="${8:-true}"
 
   [ -n "$_jb_sid" ] && [ "$_jb_sid" != "none" ] || return 0
   [ -n "$_jb_sub_sig" ] && [ "$_jb_sub_sig" != "0_0" ] || return 0
@@ -222,40 +269,108 @@ jenbach_maybe_sync_subagents() {
   local _jb_ttl_file="${_jb_log_dir}/.sub_${_jb_sid}.ttl"
   local _jb_sidecar_file="${_jb_log_dir}/.sub_${_jb_sid}.json"
   if [ -r "$_jb_ttl_file" ] && [ -r "$_jb_sidecar_file" ]; then
-    local _jb_ttl_line=""
-    _jb_ttl_line=$(< "$_jb_ttl_file")
-    local _jb_next_ep="${_jb_ttl_line%% *}"
-    local _jb_last_sig="${_jb_ttl_line#* }"
-    if [[ "$_jb_next_ep" =~ ^[0-9]+$ ]] && [ "$_jb_now" -lt "$_jb_next_ep" ] && [ "$_jb_last_sig" = "$_jb_sub_sig" ]; then
-      return 0
+    local _jb_ttl_line="" _jb_next_ep="" _jb_rest="" _jb_last_sig="" _jb_settled="0"
+    _jb_ttl_line=$(< "$_jb_ttl_file") 2>/dev/null || true
+    _jb_next_ep="${_jb_ttl_line%% *}"
+    _jb_rest="${_jb_ttl_line#* }"
+    if [[ "$_jb_rest" == *" "* ]]; then
+      _jb_last_sig="${_jb_rest% *}"
+      _jb_settled="${_jb_rest##* }"
+    else
+      _jb_last_sig="$_jb_rest"
+      _jb_settled="0"
+    fi
+    if [[ "$_jb_next_ep" =~ ^[0-9]+$ ]]; then
+      if [ "$_jb_sub_running" = "false" ] && [ "$_jb_settled" = "1" ] && [ "$_jb_last_sig" = "$_jb_sub_sig" ]; then
+        return 0
+      fi
+      if [ "$_jb_sub_running" = "true" ] && [ "$_jb_now" -lt "$_jb_next_ep" ] && [ "$_jb_last_sig" = "$_jb_sub_sig" ]; then
+        return 0
+      fi
     fi
   fi
 
   [ -d "$_jb_log_dir" ] || mkdir -p "$_jb_log_dir" 2>/dev/null || return 0
 
-  # Atomic mkdir lock with stale-lock recovery (> 30s); do NOT stamp TTL if lock is held
   local _jb_lock_dir="${_jb_log_dir}/.sub_${_jb_sid}.lock"
-  if ! mkdir "$_jb_lock_dir" 2>/dev/null; then
-    local _jb_lock_ts=""
-    if [ -r "${_jb_lock_dir}/ts" ]; then
-      _jb_lock_ts=$(< "${_jb_lock_dir}/ts")
-    else
-      _jb_lock_ts=$(stat -c %Y "$_jb_lock_dir" 2>/dev/null || stat -f %m "$_jb_lock_dir" 2>/dev/null || echo "$_jb_now")
+
+  if [ "$_jb_sub_running" = "true" ]; then
+    # Path A: Non-blocking async background sync while subagents are running
+    if ! mkdir "$_jb_lock_dir" 2>/dev/null; then
+      if _jenbach_reap_stale_sub_lock "$_jb_lock_dir" "$_jb_now"; then
+        mkdir "$_jb_lock_dir" 2>/dev/null || return 0
+      else
+        return 0
+      fi
     fi
-    if [[ ! "$_jb_lock_ts" =~ ^[0-9]+$ ]] || [ $((_jb_now - _jb_lock_ts)) -gt 30 ]; then
-      rm -rf "$_jb_lock_dir" 2>/dev/null || true
-      mkdir "$_jb_lock_dir" 2>/dev/null || return 0
-    else
-      return 0
-    fi
+    local _jb_lock_token="${$}_${_jb_now}_${RANDOM:-0}"
+    printf '%s\n' "$_jb_now" > "${_jb_lock_dir}/ts" 2>/dev/null || true
+    printf '%s\n' "$_jb_lock_token" > "${_jb_lock_dir}/owner" 2>/dev/null || true
+
+    # Spawn FD-closed detached background worker
+    ( _jenbach_sync_subagents_bg "$_jb_log_dir" "$_jb_sid" "$_jb_agy_dir" "$_jb_prices_file" "$_jb_lib_dir" "$_jb_sub_sig" "$_jb_now_str" "$_jb_lock_dir" "$_jb_lock_token" ) </dev/null >/dev/null 2>&1 &
+    disown 2>/dev/null || true
+    return 0
   fi
+
+  # Path B: Bounded synchronous final settlement sync when all subagents are terminal
+  local _jb_try=0
+  while [ -d "$_jb_lock_dir" ]; do
+    if _jenbach_reap_stale_sub_lock "$_jb_lock_dir" "$_jb_now"; then
+      break
+    fi
+    _jb_try=$((_jb_try + 1))
+    [ "$_jb_try" -gt 10 ] && return 0
+    if ! sleep 0.05 2>/dev/null; then
+      sleep 1 2>/dev/null || true
+      break
+    fi
+  done
+
+  mkdir "$_jb_lock_dir" 2>/dev/null || return 0
   local _jb_lock_token="${$}_${_jb_now}_${RANDOM:-0}"
   printf '%s\n' "$_jb_now" > "${_jb_lock_dir}/ts" 2>/dev/null || true
   printf '%s\n' "$_jb_lock_token" > "${_jb_lock_dir}/owner" 2>/dev/null || true
 
-  # Spawn FD-closed detached background worker
-  ( _jenbach_sync_subagents_bg "$_jb_log_dir" "$_jb_sid" "$_jb_agy_dir" "$_jb_prices_file" "$_jb_lib_dir" "$_jb_sub_sig" "$_jb_now_str" "$_jb_lock_dir" "$_jb_lock_token" ) </dev/null >/dev/null 2>&1 &
-  disown 2>/dev/null || true
-
+  (
+    _jb_b_sidecar_tmp="${_jb_sidecar_file}.tmp.${BASHPID:-$$}_${RANDOM:-0}"
+    trap '_jb_cur_owner=""; _jb_cur_owner=$(< "${_jb_lock_dir}/owner") 2>/dev/null || true; if [ "$_jb_cur_owner" = "$_jb_lock_token" ]; then rm -rf "$_jb_lock_dir" 2>/dev/null || true; fi; rm -f "$_jb_b_sidecar_tmp" 2>/dev/null || true' EXIT
+    local _jb_sync_ok=0
+    if command -v timeout >/dev/null 2>&1 && timeout --version >/dev/null 2>&1; then
+      if timeout 2 python3 "${_jb_lib_dir}/subagent_sync.py" \
+        --sid "$_jb_sid" \
+        --brain-dir "${_jb_agy_dir}/brain" \
+        --conv-dir "${_jb_agy_dir}/conversations" \
+        --prices "$_jb_prices_file" \
+        --out "$_jb_b_sidecar_tmp" \
+        --now "$_jb_now_str" >/dev/null 2>&1; then
+        _jb_sync_ok=1
+      fi
+    else
+      if python3 "${_jb_lib_dir}/subagent_sync.py" \
+        --sid "$_jb_sid" \
+        --brain-dir "${_jb_agy_dir}/brain" \
+        --conv-dir "${_jb_agy_dir}/conversations" \
+        --prices "$_jb_prices_file" \
+        --out "$_jb_b_sidecar_tmp" \
+        --now "$_jb_now_str" >/dev/null 2>&1; then
+        _jb_sync_ok=1
+      fi
+    fi
+    local _jb_cur_owner=""
+    _jb_cur_owner=$(< "${_jb_lock_dir}/owner") 2>/dev/null || true
+    if [ "$_jb_sync_ok" -eq 1 ] && [ "$_jb_cur_owner" = "$_jb_lock_token" ] && [ -r "$_jb_b_sidecar_tmp" ]; then
+      mv -f "$_jb_b_sidecar_tmp" "$_jb_sidecar_file" 2>/dev/null || rm -f "$_jb_b_sidecar_tmp" 2>/dev/null || true
+      local _jb_done_now=""
+      printf -v _jb_done_now '%(%s)T' -1 2>/dev/null || true
+      if [[ ! "$_jb_done_now" =~ ^[0-9]+$ ]]; then
+        _jb_done_now=$(date +%s 2>/dev/null || echo 0)
+      fi
+      local _jb_ttl_tmp="${_jb_log_dir}/.sub_${_jb_sid}.ttl.tmp.${BASHPID:-$$}_${RANDOM:-0}"
+      printf '%s %s 1\n' "$_jb_done_now" "$_jb_sub_sig" > "$_jb_ttl_tmp" 2>/dev/null && mv -f "$_jb_ttl_tmp" "$_jb_ttl_file" 2>/dev/null || rm -f "$_jb_ttl_tmp" 2>/dev/null || true
+    else
+      rm -f "$_jb_b_sidecar_tmp" 2>/dev/null || true
+    fi
+  ) || true
   return 0
 }
