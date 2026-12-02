@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-11-23",
+  "updated_at": "2026-12-02",
   "models": {
     "flash": {
       "in": 0.75,
@@ -14,15 +14,15 @@
       "note": "Gemini 4 Hydrogen"
     },
     "argon": {
-      "in": 2,
-      "cached": 0.1,
-      "out": 10,
+      "in": 4,
+      "cached": 0.2,
+      "out": 20,
       "note": "Gemini 4 Argon"
     },
     "carbon": {
-      "in": 2,
-      "cached": 0.1,
-      "out": 10,
+      "in": 4,
+      "cached": 0.2,
+      "out": 20,
       "note": "Gemini 4 Carbon"
     },
     "neon": {
@@ -50,9 +50,9 @@
       "note": "GPT-OSS 120B"
     },
     "default": {
-      "in": 2,
-      "cached": 0.1,
-      "out": 10,
+      "in": 4,
+      "cached": 0.2,
+      "out": 20,
       "note": "Fallback rate"
     }
   }
